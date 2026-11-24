@@ -10122,7 +10122,7 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
                 // Se traza sobre lo que ves: el terreno pintado o un modelo (.glb) puesto en la escena. Vale el punto mas cercano al
                 // ojo; sobre un modelo la altura es la de su superficie y la carretera no sigue al terreno. Con varias superficies
                 // bajo el clic (un puente) se elige la mas cercana en altura al punto anterior; con Alt, la de debajo.
-                auto pick_road = [&](float* o3, float refy = NAN) -> bool {
+                auto pick_road = [&](float* o3, float refy = NAN, float refx = NAN, float refz = NAN) -> bool {
                     pick_modelo = false;
                     float org[3] = { 0, 0, 0 }, dir[3] = { 0, 0, 1 };
                     bool hay_rayo = g3d_editor_screen_ray(sx, sy, (float)vp.w, (float)vp.h, org, dir) != 0;
@@ -10137,7 +10137,19 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
                         int nh = g3d_editor_model_pick_all(sx, sy, (float)vp.w, (float)vp.h, mm, ob.x, ob.y, ob.z, ob.scale, ob.ry * 57.29578f, hs, 24);
                         if (nh <= 0) continue;
                         int k = 0;
-                        if (!std::isnan(refy)) { float m2 = 1e30f; for (int i = 0; i < nh; i++) { float dd = fabsf(hs[3*i+1] - refy); if (dd < m2) { m2 = dd; k = i; } } }
+                        if (!std::isnan(refy)) {
+                            if (!std::isnan(refx)) {
+                                // Con el punto anterior conocido: vale la superficie mas alta (la que se ve) a la que se pueda llegar desde el sin pasarse de
+                                // pendiente (0.5 de subida por metro + 1 m). Asi la carretera SUBE por una rampa o un bucle sin quedarse pegada a la capa de
+                                // abajo, y un puente 17 m mas arriba no se confunde con la carretera que pasa por debajo.
+                                int kk = -1;
+                                for (int i = 0; i < nh && kk < 0; i++) {
+                                    float hz = std::hypot(hs[3*i] - refx, hs[3*i+2] - refz);
+                                    if (fabsf(hs[3*i+1] - refy) <= 0.5f * hz + 1.0f) kk = i;
+                                }
+                                if (kk >= 0) k = kk; else { float m2 = 1e30f; for (int i = 0; i < nh; i++) { float dd = fabsf(hs[3*i+1] - refy); if (dd < m2) { m2 = dd; k = i; } } }
+                            } else { float m2 = 1e30f; for (int i = 0; i < nh; i++) { float dd = fabsf(hs[3*i+1] - refy); if (dd < m2) { m2 = dd; k = i; } } }
+                        }
                         if (ImGui::GetIO().KeyAlt) k = std::min(k + 1, nh - 1);
                         const float* q = &hs[3 * k];
                         if (!hay_rayo || !alguno || cerca(q) < mejor) { mejor = hay_rayo ? cerca(q) : 0.0f; alguno = true; pick_modelo = true; o3[0] = q[0]; o3[1] = q[1]; o3[2] = q[2]; }
@@ -10237,7 +10249,7 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
                         via.push_undo(); cm->cerrado = true; rc_n = -1; via.tocar(); via.c.calcular();        // clic en el primer punto: cierra la carretera
                     }
                     else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hov >= 0) { via.push_undo(); rc_n = hov; rc_drag = true; }
-                    else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && pick_road(hit, cm->nodos.empty() ? NAN : cm->nodos.back().y)) {
+                    else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && pick_road(hit, cm->nodos.empty() ? NAN : cm->nodos.back().y, cm->nodos.empty() ? NAN : cm->nodos.back().x, cm->nodos.empty() ? NAN : cm->nodos.back().z)) {
                         via.push_undo();
                         car::Nodo n; n.x = hit[0]; n.z = hit[2]; n.y = hit[1]; n.sigue = pick_modelo ? 0 : 1; if (pick_modelo) n.dy = 0.0f;
                         car::Tramo t;
@@ -10248,7 +10260,7 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
                         via.tocar(); via.c.calcular();
                     }
                     if (rc_drag && ImGui::IsMouseDown(ImGuiMouseButton_Left) && rc_n >= 0 && rc_n < (int)cm->nodos.size() &&
-                        pick_road(hit, cm->nodos[rc_n].y)) {
+                        pick_road(hit, rc_n > 0 ? cm->nodos[rc_n - 1].y : NAN, rc_n > 0 ? cm->nodos[rc_n - 1].x : NAN, rc_n > 0 ? cm->nodos[rc_n - 1].z : NAN)) {
                         cm->nodos[rc_n].x = hit[0]; cm->nodos[rc_n].z = hit[2]; if (pick_modelo) { cm->nodos[rc_n].y = hit[1]; cm->nodos[rc_n].sigue = 0; }
                         via.c.calcular();
                     }

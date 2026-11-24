@@ -1314,7 +1314,7 @@ END
 ```
 
 #### `g3d_road_nearest_near(int carretera, float x, float z, float dist_anterior, float y) -> int`
-Como G3D_ROAD_NEAREST, pero para carreteras que se CRUZAN o van una encima de otra (un puente, un bucle, un tunel): el punto mas cercano en planta puede ser de la otra rama y la distancia recorrida salta de un tramo a otro. Aqui se mira solo la carretera indicada y, entre todos los tramos a los que el punto esta pegado (dentro del ancho mas 3 m), se elige el que mejor encaja con lo que ya sabes: la distancia recorrida de la vez anterior (continuidad) y/o la altura del coche. El resultado se lee con las mismas G3D_ROAD_NEAR_*. Si el punto no esta pegado a ningun tramo, se comporta como G3D_ROAD_NEAREST.
+Como G3D_ROAD_NEAREST, pero para carreteras que se CRUZAN o van una encima de otra (un puente, un bucle, un tunel): el punto mas cercano en planta puede ser de la otra rama y la distancia recorrida salta de un tramo a otro. Aqui se mira solo la carretera indicada y solo cuentan los tramos que encajan con lo que ya sabes: los que estan a menos de 40 m (a lo largo de la carretera) de la distancia de la vez anterior y, si das una altura, a menos de 3 m de ella. Entre esos gana el mas cercano en planta, asi que no hay retraso. Si ninguno encaja, se comporta como G3D_ROAD_NEAREST. El resultado se lee con las mismas G3D_ROAD_NEAR_*. La altura es la de los nodos de la carretera: si no siguen las rampas (nodos puestos sobre el terreno en vez de sobre el circuito), pasa -1.0e9 y se usa solo la continuidad.
 
 **Devuelve:** el id de la carretera, o -1
 
@@ -1322,7 +1322,7 @@ Como G3D_ROAD_NEAREST, pero para carreteras que se CRUZAN o van una encima de ot
 // en el proceso del coche; prev = -1.0 la primera vez
 g3d_road_nearest_near(carretera, g3d_vehicle_x(vid), g3d_vehicle_z(vid), prev, g3d_vehicle_y(vid));
 prev = g3d_road_near_dist();   // la siguiente llamada seguira la misma rama
-// sin dist_anterior (valor negativo) solo se usa la altura; sin altura (y = -1e9) solo la continuidad
+// dist_anterior negativa: solo se usa la altura; y = -1.0e9: solo la continuidad
 ```
 
 #### `g3d_road_near_dist() -> float`
@@ -2511,7 +2511,7 @@ Igual, indicando tambien la profundidad (z).
 **Devuelve:** identificador del texto
 
 #### `write_value(int fuente, int x, int y, int alineacion, int tipo, pointer &variable) -> int`
-Escribe en pantalla el valor de una variable y lo mantiene actualizado cada frame: fuente, x, y, alineacion, el codigo de tipo de la variable (el de BennuGD: entero, cadena...) y un puntero a la variable. Para el caso normal es mas comodo WRITE_INT o WRITE_VAR.
+Escribe en pantalla el valor de una variable y lo mantiene actualizado cada frame: fuente, x, y, alineacion, el codigo de tipo de la variable (el de BennuGD: entero, cadena...) y un puntero a la variable. Para el caso normal es mas comodo WRITE_VAR.
 
 **Devuelve:** identificador del texto
 

@@ -232,4 +232,4 @@ Todo lo demás (dónde salen los coches, la meta, las vueltas, los rivales) es c
 
 > **Suelo y aspecto:** la carretera es solo información: ni se dibuja ni cambia el suelo. El suelo es el de tu
 > terreno o tu modelo, y lo que ves es lo que pintaste. Para una carretera inventada por código, `g3d_road_show`
-> la dibuja y `g3d_road_set_ground` la hace suelo (como en este ejemplo); los cuerpos rígidos de Jolt no la notan.
+> la dibuja y `g3d_road_set_ground` la hace suelo (como en este ejemplo); los cuerpos rígidos de Jolt también la pisan.

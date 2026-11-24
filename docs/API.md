@@ -1359,7 +1359,7 @@ g3d_road_show(carretera, escena);
 ```
 
 #### `g3d_road_set_ground(int carretera, int activar) -> int`
-Hace que la carretera cuente como SUELO (para el vehiculo, el personaje y las colisiones, via G3D_SCENE_TERRAIN_HEIGHT): dentro de su ancho, la altura es la de la carretera, con su peralte. Por defecto NO lo es (0): una carretera marcada en el editor solo dice por donde se puede circular y el suelo es el de tu terreno o tu modelo. Util para carreteras inventadas por codigo junto a G3D_ROAD_SHOW. Los cuerpos rigidos de Jolt no la notan.
+Hace que la carretera cuente como SUELO (para el vehiculo, el personaje y las colisiones, via G3D_SCENE_TERRAIN_HEIGHT): dentro de su ancho, la altura es la de la carretera, con su peralte. Por defecto NO lo es (0): una carretera marcada en el editor solo dice por donde se puede circular y el suelo es el de tu terreno o tu modelo. Util para carreteras inventadas por codigo junto a G3D_ROAD_SHOW. Tambien la pisan los cuerpos rigidos de Jolt (g3d_rigidbody_*): se crea una malla estatica con la superficie de la carretera (ancho y peralte), que se rehace sola si vuelves a llamar a G3D_ROAD_BUILD y se quita al destruir la carretera o con G3D_ROAD_SET_GROUND(carretera, 0). Sin Jolt (Vita, PS5) solo cuentan el personaje y el vehiculo.
 
 #### `g3d_road_hide(int carretera) -> int`
 Quita el dibujo de la carretera (sigue existiendo y siendo suelo).

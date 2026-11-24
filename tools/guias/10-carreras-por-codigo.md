@@ -14,6 +14,7 @@ carrera completa:
 | ¿Dónde está el punto a *d* metros del principio? | `g3d_road_x/y/z(carretera, d)` |
 | ¿Hacia dónde mira la carretera ahí? | `g3d_road_yaw(carretera, d)` |
 | ¿Qué ancho tiene? ¿Qué superficie es? | `g3d_road_width(carretera, d)`, `g3d_road_surface(carretera, d)` |
+| ¿Y si la carretera se cruza (puente, bucle)? | `g3d_road_nearest_near(carretera, x, z, dist_anterior, y)`: elige la rama que encaja con la distancia anterior y la altura |
 | ¿Dónde estoy respecto a ella? | `g3d_road_nearest(x, z)` y luego `g3d_road_near_dist()`, `g3d_road_near_offset()`, `g3d_road_near_on()` |
 
 `g3d_road_near_dist()` es la **distancia recorrida** del punto más cercano de la carretera, y eso es todo lo

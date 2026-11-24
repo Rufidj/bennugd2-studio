@@ -10142,6 +10142,14 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
                         const float* q = &hs[3 * k];
                         if (!hay_rayo || !alguno || cerca(q) < mejor) { mejor = hay_rayo ? cerca(q) : 0.0f; alguno = true; pick_modelo = true; o3[0] = q[0]; o3[1] = q[1]; o3[2] = q[2]; }
                     }
+                    if (getenv("EDITOR_DEBUG_PICK")) {   // pruebas: que ve el clic de la carretera
+                        fprintf(stderr, "PICK refy=%.2f elegido=(%.2f %.2f %.2f) modelo=%d\n", std::isnan(refy) ? -999.0f : refy, o3[0], o3[1], o3[2], (int)pick_modelo);
+                        float pt2[3];
+                        if (g3d_editor_terrain_pick(sx, sy, (float)vp.w, (float)vp.h, terrain, pt2)) fprintf(stderr, "  terreno y=%.2f\n", pt2[1]);
+                        for (auto& ob : objects) { void* mm = load_model(ob.asset); if (!mm) continue; float hs[3*24];
+                            int nh = g3d_editor_model_pick_all(sx, sy, (float)vp.w, (float)vp.h, mm, ob.x, ob.y, ob.z, ob.scale, ob.ry * 57.29578f, hs, 24);
+                            fprintf(stderr, "  modelo %s: %d impactos", ob.asset.c_str(), nh); for (int i = 0; i < nh; i++) fprintf(stderr, " y=%.2f", hs[3*i+1]); fprintf(stderr, "\n"); }
+                    }
                     return alguno;
                 };
                 ImDrawList* dl = ImGui::GetWindowDrawList();

@@ -2227,14 +2227,14 @@
   ]
  },
  "G3D_ENTITY_SET_ALPHA": {
-  "desc": "Opacidad con la convencion de BennuGD: 0 (invisible) a 255 (opaco).",
+  "desc": "Opacidad con la convencion de BennuGD: 0 (invisible) a 255 (opaco). OJO: si la entidad pertenece a un proceso C_3D, el proceso la pisa en cada frame con sus variables (alpha); usala solo en entidades sin proceso.",
   "params": [
    "entidad",
    "alfa"
   ]
  },
  "G3D_ENTITY_SET_BLEND": {
-  "desc": "Modo de mezcla con las constantes de BennuGD (BLEND_NORMAL, BLEND_ADD, BLEND_MULTIPLY, BLEND_SUBTRACT). Se aplica a todo el arbol del modelo.",
+  "desc": "Modo de mezcla con las constantes de BennuGD (BLEND_NORMAL, BLEND_ADD, BLEND_MULTIPLY, BLEND_SUBTRACT). Se aplica a todo el arbol del modelo. OJO: si la entidad pertenece a un proceso C_3D, el proceso la pisa en cada frame con sus variables (blendmode); usala solo en entidades sin proceso.",
   "params": [
    "entidad",
    "modo"
@@ -2248,7 +2248,7 @@
   ]
  },
  "G3D_ENTITY_SET_COLOR": {
-  "desc": "Tinte de color, de 0 a 255 por canal (255,255,255 = sin tinte).",
+  "desc": "Tinte de color, de 0 a 255 por canal (255,255,255 = sin tinte). OJO: si la entidad pertenece a un proceso C_3D, el proceso la pisa en cada frame con sus variables (color_r/g/b); usala solo en entidades sin proceso.",
   "params": [
    "entidad",
    "r",
@@ -2278,7 +2278,7 @@
   ]
  },
  "G3D_ENTITY_SET_POSITION": {
-  "desc": "Posicion de la entidad en el mundo.",
+  "desc": "Posicion de la entidad en el mundo. OJO: si la entidad pertenece a un proceso C_3D, el proceso la pisa en cada frame con sus variables (x, y, z); usala solo en entidades sin proceso.",
   "params": [
    "entidad",
    "x",
@@ -2287,7 +2287,7 @@
   ]
  },
  "G3D_ENTITY_SET_ROTATION": {
-  "desc": "Rotacion de la entidad. Los angulos van en MILESIMAS DE GRADO, como los de BennuGD (90000 = 90 grados).",
+  "desc": "Rotacion de la entidad. Los angulos van en MILESIMAS DE GRADO, como los de BennuGD (90000 = 90 grados). OJO: si la entidad pertenece a un proceso C_3D, el proceso la pisa en cada frame con sus variables (angle_x/y/z); usala solo en entidades sin proceso.",
   "ejemplo": "g3d_entity_set_rotation(e, 0, 90000, 0);   // girada 90 grados sobre Y",
   "params": [
    "entidad",
@@ -2297,7 +2297,7 @@
   ]
  },
  "G3D_ENTITY_SET_SCALE": {
-  "desc": "Escala de la entidad en cada eje (1.0 = tamano original).",
+  "desc": "Escala de la entidad en cada eje (1.0 = tamano original). OJO: si la entidad pertenece a un proceso C_3D, el proceso la pisa en cada frame con sus variables (size, size_x/y/z); usala solo en entidades sin proceso.",
   "params": [
    "entidad",
    "sx",
@@ -3463,7 +3463,7 @@
   "ret": "angulo"
  },
  "G3D_RIGIDBODY_APPLY_ANGULAR_IMPULSE": {
-  "desc": "Aplica un impulso de giro (cambia la velocidad angular).",
+  "desc": "Aplica un impulso de giro: hace girar al cuerpo sin moverlo de sitio. Despierta al cuerpo si dormia.",
   "params": [
    "cuerpo",
    "ax",
@@ -3472,7 +3472,7 @@
   ]
  },
  "G3D_RIGIDBODY_APPLY_IMPULSE": {
-  "desc": "Aplica un impulso lineal: cambia la velocidad en impulso / masa. Un impulso hacia arriba lo despega del suelo.",
+  "desc": "Aplica un impulso lineal: cambia la velocidad en impulso / masa. Despierta al cuerpo si estaba dormido (un cuerpo quieto durante un rato se duerme y, sin despertarlo, ignoraria el impulso).",
   "params": [
    "cuerpo",
    "ix",
@@ -3484,7 +3484,7 @@
   "desc": "Destruye todos los cuerpos rigidos."
  },
  "G3D_RIGIDBODY_CREATE": {
-  "desc": "Crea un cuerpo rigido en forma de caja. hx, hy, hz son las MEDIAS dimensiones (la mitad del ancho, alto y fondo); si valen 0.01 o menos se usa 0.5. Masa 0 o negativa = cuerpo inmovil. Rebote por defecto 0.12 y rozamiento 0.55.",
+  "desc": "Crea un cuerpo rigido en forma de caja. hx, hy, hz son las MEDIAS dimensiones (la mitad del ancho, alto y fondo); si valen menos de 0.01 se usa 0.5. Masa 0 o negativa = cuerpo FIJO: choca con todo pero no lo mueve nada (decorado solido). Rebote por defecto 0.12 y rozamiento 0.55. En PC la fisica de cuerpos rigidos la hace Jolt; en Vita y PS5 se usa un motor propio mas simple.",
   "ejemplo": "caja = g3d_rigidbody_create(0, 5, 0, 0.5, 0.5, 0.5, 10);\n// cada frame:\ng3d_rigidbody_step(dt);",
   "params": [
    "x",
@@ -3498,7 +3498,7 @@
   "ret": "id del cuerpo, o -1 si no quedan huecos"
  },
  "G3D_RIGIDBODY_CREATE_CAPSULE": {
-  "desc": "Crea un cuerpo rigido en capsula. half_height es la mitad del alto.",
+  "desc": "Crea un cuerpo rigido en capsula. medio_alto es la mitad del alto de la parte CILINDRICA: la altura total de la capsula es 2 * (medio_alto + radio). Valores menores de 0.01 se cambian por 0.5. Masa 0 = fijo.",
   "params": [
    "x",
    "y",
@@ -3536,7 +3536,7 @@
   "ret": "id del cuerpo, o -1 si falla"
  },
  "G3D_RIGIDBODY_CREATE_CYLINDER": {
-  "desc": "Crea un cuerpo rigido cilindrico. half_height es la mitad del alto.",
+  "desc": "Crea un cuerpo rigido cilindrico. medio_alto es la mitad del alto total. Valores menores de 0.01 se cambian por 0.5. Masa 0 = fijo.",
   "params": [
    "x",
    "y",
@@ -3548,7 +3548,7 @@
   "ret": "id del cuerpo"
  },
  "G3D_RIGIDBODY_CREATE_SPHERE": {
-  "desc": "Crea un cuerpo rigido esferico.",
+  "desc": "Crea un cuerpo rigido esferico. Un radio menor de 0.01 se cambia por 0.5. Masa 0 = fijo.",
   "params": [
    "x",
    "y",
@@ -3565,11 +3565,11 @@
   ]
  },
  "G3D_RIGIDBODY_GROUNDED": {
-  "desc": "Indica si el cuerpo esta apoyado en el suelo.",
+  "desc": "CON JOLT (PC) devuelve 1 si el cuerpo esta EN REPOSO (dormido), 0 si se esta moviendo; no distingue 'apoyado en el suelo' de 'quieto en el aire'. Sin Jolt (Vita/PS5) indica apoyo en el suelo.",
   "params": [
    "cuerpo"
   ],
-  "ret": "1 si esta apoyado"
+  "ret": "1 si esta en reposo"
  },
  "G3D_RIGIDBODY_RENDER_X": {
   "desc": "X donde dibujar un modelo con el origen en los pies para que se apoye bien en el suelo y ruede alrededor de su centro. Es la posicion del cuerpo menos el desplazamiento de modelo girado.",
@@ -3593,7 +3593,7 @@
   "ret": "Z"
  },
  "G3D_RIGIDBODY_SET_ANGULAR_VELOCITY": {
-  "desc": "Fija la velocidad angular del cuerpo. Lo marca como no apoyado en el suelo.",
+  "desc": "Fija la velocidad angular del cuerpo. Despierta al cuerpo si dormia.",
   "params": [
    "cuerpo",
    "wx",
@@ -3610,7 +3610,8 @@
   ]
  },
  "G3D_RIGIDBODY_SET_BUOYANCY": {
-  "desc": "Flotacion: nivel Y del agua y densidad relativa del cuerpo respecto al agua (0 o menos = no flota). El empuje se reparte por el volumen sumergido, asi que el cuerpo se endereza o vuelca solo segun donde empuje el agua.",
+  "desc": "Flotacion. Indica el nivel Y del agua y la densidad del cuerpo RELATIVA al agua: menor que 1 flota (0.5 = flota a media agua), 1 queda a flor y mayor que 1 se hunde. 0 o menos desactiva la flotacion. El empuje se reparte por el volumen sumergido, no en el centro, asi que un cuerpo ancho y bajo aguanta, uno alto y estrecho vuelca, y un golpe fuerte tumba a cualquiera. Hay que repetir la llamada si el nivel del agua cambia.",
+  "ejemplo": "g3d_rigidbody_set_buoyancy(barril, g3d_scene_water_level(), 0.6);   // flota",
   "params": [
    "cuerpo",
    "agua_y",
@@ -3643,14 +3644,14 @@
   ]
  },
  "G3D_RIGIDBODY_SET_UPRIGHT": {
-  "desc": "Fuerza con la que el cuerpo se endereza solo (0 = no se endereza). Los negativos cuentan como 0.",
+  "desc": "Fuerza con la que el cuerpo se endereza solo, llevando su 'arriba' hacia el 'arriba' del mundo (0 = no se endereza; los negativos cuentan como 0). Funciona con cualquier orientacion.",
   "params": [
    "cuerpo",
    "fuerza"
   ]
  },
  "G3D_RIGIDBODY_SET_VELOCITY": {
-  "desc": "Fija la velocidad lineal del cuerpo.",
+  "desc": "Fija la velocidad lineal del cuerpo. Despierta al cuerpo si dormia.",
   "params": [
    "cuerpo",
    "vx",
@@ -3659,7 +3660,7 @@
   ]
  },
  "G3D_RIGIDBODY_STEP": {
-  "desc": "Avanza la simulacion de fisica. Llamala una vez por frame. dt se limita a 0.05 s.",
+  "desc": "Avanza la simulacion de fisica. Llamala una vez por frame. dt se limita a 0.05 s. Antes de simular se incorpora el terreno de la escena como colision, asi que los cuerpos chocan con el suelo sin hacer nada mas.",
   "params": [
    "dt"
   ]
@@ -3791,6 +3792,18 @@
    "z"
   ],
   "ret": "id de la carretera mas cercana, o -1 si no hay ninguna"
+ },
+ "G3D_ROAD_NEAREST_NEAR": {
+  "desc": "Como G3D_ROAD_NEAREST, pero para carreteras que se CRUZAN o van una encima de otra (un puente, un bucle, un tunel): el punto mas cercano en planta puede ser de la otra rama y la distancia recorrida salta de un tramo a otro. Aqui se mira solo la carretera indicada y, entre todos los tramos a los que el punto esta pegado (dentro del ancho mas 3 m), se elige el que mejor encaja con lo que ya sabes: la distancia recorrida de la vez anterior (continuidad) y/o la altura del coche. El resultado se lee con las mismas G3D_ROAD_NEAR_*. Si el punto no esta pegado a ningun tramo, se comporta como G3D_ROAD_NEAREST.",
+  "ejemplo": "// en el proceso del coche; prev = -1.0 la primera vez\ng3d_road_nearest_near(carretera, g3d_vehicle_x(vid), g3d_vehicle_z(vid), prev, g3d_vehicle_y(vid));\nprev = g3d_road_near_dist();   // la siguiente llamada seguira la misma rama\n// sin dist_anterior (valor negativo) solo se usa la altura; sin altura (y = -1e9) solo la continuidad",
+  "params": [
+   "carretera",
+   "x",
+   "z",
+   "dist_anterior",
+   "y"
+  ],
+  "ret": "el id de la carretera, o -1"
  },
  "G3D_ROAD_NEAR_DIST": {
   "desc": "De la ultima G3D_ROAD_NEAREST: distancia recorrida a lo largo de la carretera del punto mas cercano. Con ella se sabe en que vuelta va un coche (salta de casi 'largo' a casi 0 al cruzar la meta) o quien va por delante.",
@@ -4651,7 +4664,7 @@
   "ret": "velocidad"
  },
  "G3D_VEHICLE_UPDATE": {
-  "desc": "Avanza el vehiculo. acelerador de -1 a 1 (negativo = marcha atras), direccion de -1 a 1 y freno de 0 a 1 (los valores fuera de rango se recortan). Con la velocidad la direccion pierde hasta un 40 % de autoridad. Solo acelera con las ruedas en el suelo. dt se limita a 0.1 s.",
+  "desc": "Avanza el vehiculo. acelerador de -1 a 1 (negativo = marcha atras), direccion de -1 a 1 y freno de 0 a 1 (los valores fuera de rango se recortan). Una direccion POSITIVA hace crecer el rumbo, es decir, gira hacia +X: a la izquierda de la pantalla si la camara va detras mirando a +Z. Con la velocidad la direccion pierde hasta un 40 % de autoridad. Solo acelera con las ruedas en el suelo. dt se limita a 0.1 s.",
   "ejemplo": "g3d_vehicle_update(coche, dt, acel, giro, freno);",
   "params": [
    "vehiculo",

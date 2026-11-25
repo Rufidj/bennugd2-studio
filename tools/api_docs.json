@@ -2847,7 +2847,7 @@
   ]
  },
  "G3D_MODEL_ANIMATE": {
-  "desc": "Pone al modelo (con esqueleto) en la pose de una animacion en el instante dado. Con loop=1 el tiempo se repite al pasar de la duracion. Llamala cada frame con un tiempo creciente. No hace nada si el modelo no tiene esqueleto.",
+  "desc": "Pone al modelo en la pose de UNA animacion en el instante dado (el resto de nodos vuelve a su pose base). Con loop=1 el tiempo se repite al pasar de la duracion. Llamala cada frame con un tiempo creciente. Vale con esqueleto (personajes) y sin el (puertas, aspas: animacion de nodos). Para varias animaciones a la vez en el mismo modelo (un portal girando y una puerta abriendose) usa G3D_MODEL_POSE_BEGIN / ADD / APPLY.",
   "ejemplo": "t = t + dt;\ng3d_model_animate(m, ANIM_CAMINAR, t, 1);",
   "params": [
    "modelo",
@@ -2960,8 +2960,30 @@
    "rz"
   ]
  },
+ "G3D_MODEL_POSE_ADD": {
+  "desc": "Superpone una animacion en la pose que se esta componiendo: escribe SOLO los nodos que esa animacion mueve y deja los demas como estaban. Cada animacion lleva su propio tiempo. Con bucle=1 el tiempo se repite al pasar de la duracion; con 0 se queda en el ultimo instante. Si dos animaciones mueven el mismo nodo gana la ultima que se anade.",
+  "params": [
+   "modelo",
+   "animacion",
+   "tiempo",
+   "bucle"
+  ]
+ },
+ "G3D_MODEL_POSE_APPLY": {
+  "desc": "Termina la pose compuesta con G3D_MODEL_POSE_BEGIN y G3D_MODEL_POSE_ADD: calcula las transformaciones finales de los nodos (y deforma el esqueleto si el modelo lo tiene). Sin esta llamada no se ve ningun cambio.",
+  "params": [
+   "modelo"
+  ]
+ },
+ "G3D_MODEL_POSE_BEGIN": {
+  "desc": "Empieza a componer una pose con VARIAS animaciones a la vez: pone todos los nodos del modelo en su pose base. Despues se llama a G3D_MODEL_POSE_ADD una vez por cada animacion y, al final, a G3D_MODEL_POSE_APPLY. Hazlo cada frame, en este orden.",
+  "ejemplo": "g3d_model_pose_begin(zona);\ng3d_model_pose_add(zona, ANIM_PORTALES, t, 1);   // bucle\ng3d_model_pose_add(zona, ANIM_PUERTA, t_puerta, 0); // una vez\ng3d_model_pose_apply(zona);",
+  "params": [
+   "modelo"
+  ]
+ },
  "G3D_MODEL_REST_POSE": {
-  "desc": "Devuelve el modelo a su pose de reposo.",
+  "desc": "Devuelve el modelo a su pose de reposo. Vale con y sin esqueleto. Al cargar un modelo sin esqueleto con animacion de nodos ya se calcula solo.",
   "params": [
    "modelo"
   ]

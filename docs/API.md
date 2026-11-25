@@ -1,6 +1,6 @@
 # Referencia de la API
 
-Generada automaticamente desde los modulos del motor (1151 funciones, 1151 documentadas).
+Generada automaticamente desde los modulos del motor (1154 funciones, 1154 documentadas).
 
 ## Modulo 3d
 ### camera
@@ -694,7 +694,7 @@ Duracion de una animacion.
 **Devuelve:** duracion, en la misma unidad de tiempo que usa G3D_MODEL_ANIMATE
 
 #### `g3d_model_animate(int modelo, int animacion, float tiempo, int bucle) -> int`
-Pone al modelo (con esqueleto) en la pose de una animacion en el instante dado. Con loop=1 el tiempo se repite al pasar de la duracion. Llamala cada frame con un tiempo creciente. No hace nada si el modelo no tiene esqueleto.
+Pone al modelo en la pose de UNA animacion en el instante dado (el resto de nodos vuelve a su pose base). Con loop=1 el tiempo se repite al pasar de la duracion. Llamala cada frame con un tiempo creciente. Vale con esqueleto (personajes) y sin el (puertas, aspas: animacion de nodos). Para varias animaciones a la vez en el mismo modelo (un portal girando y una puerta abriendose) usa G3D_MODEL_POSE_BEGIN / ADD / APPLY.
 
 ```
 t = t + dt;
@@ -708,7 +708,23 @@ Mezcla dos animaciones (p. ej. quieto <-> andar <-> correr). Peso 0 = solo la pr
 Reproduce a la vez TODAS las animaciones del modelo. Funciona tambien sin esqueleto (toldos, ventiladores, puertas), moviendo los nodos, y si hay esqueleto tambien lo deforma.
 
 #### `g3d_model_rest_pose(int modelo) -> int`
-Devuelve el modelo a su pose de reposo.
+Devuelve el modelo a su pose de reposo. Vale con y sin esqueleto. Al cargar un modelo sin esqueleto con animacion de nodos ya se calcula solo.
+
+#### `g3d_model_pose_begin(int modelo) -> int`
+Empieza a componer una pose con VARIAS animaciones a la vez: pone todos los nodos del modelo en su pose base. Despues se llama a G3D_MODEL_POSE_ADD una vez por cada animacion y, al final, a G3D_MODEL_POSE_APPLY. Hazlo cada frame, en este orden.
+
+```
+g3d_model_pose_begin(zona);
+g3d_model_pose_add(zona, ANIM_PORTALES, t, 1);   // bucle
+g3d_model_pose_add(zona, ANIM_PUERTA, t_puerta, 0); // una vez
+g3d_model_pose_apply(zona);
+```
+
+#### `g3d_model_pose_add(int modelo, int animacion, float tiempo, int bucle) -> int`
+Superpone una animacion en la pose que se esta componiendo: escribe SOLO los nodos que esa animacion mueve y deja los demas como estaban. Cada animacion lleva su propio tiempo. Con bucle=1 el tiempo se repite al pasar de la duracion; con 0 se queda en el ultimo instante. Si dos animaciones mueven el mismo nodo gana la ultima que se anade.
+
+#### `g3d_model_pose_apply(int modelo) -> int`
+Termina la pose compuesta con G3D_MODEL_POSE_BEGIN y G3D_MODEL_POSE_ADD: calcula las transformaciones finales de los nodos (y deforma el esqueleto si el modelo lo tiene). Sin esta llamada no se ve ningun cambio.
 
 #### `g3d_model_lock_root(int modelo, int activar) -> int`
 Con 1, quita el movimiento de raiz de las animaciones: el personaje anima en el sitio en vez de desplazarse por la pantalla. Afecta a G3D_MODEL_ANIMATE y a ANIMATE_BLEND.

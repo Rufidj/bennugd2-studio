@@ -11,7 +11,7 @@ def D(n, desc, params=(), ret="", ejemplo=""):
 
 # ---- escena ----
 D("G3D_SCENE_CREATE","Crea una escena vacia.",["nombre"],"id de la escena")
-D("G3D_SCENE_DESTROY","Destruye una escena.",["escena"])
+D("G3D_SCENE_DESTROY","Destruye una escena con TODAS sus entidades. Su hueco se reutiliza en la siguiente G3D_SCENE_CREATE, asi que se puede ir de un mapa a una carrera y volver cuantas veces haga falta. No toca lo que no es de la escena: los modelos cargados, los materiales, las luces creadas antes de ella, los personajes fisicos (G3D_CHAR_CLEAR_ALL), la colision (G3D_COLLIDER_CLEAR y G3D_RIGIDBODY_CLEAR), la carretera ni las particulas.",["escena"])
 D("G3D_SCENE_SET_ACTIVE","Hace activa una escena: es la que se renderiza.",["escena"])
 D("G3D_SCENE_LOAD","Carga un mapa .lvl (terreno, luces, entidades, camara), crea la escena y la deja activa.",["fichero"],"id de la escena, o -1 si el fichero no existe",
   'escena = g3d_scene_load("mapa.lvl");')
@@ -87,7 +87,7 @@ D("G3D_CHAR_CLEAR_ALL","Destruye todos los personajes.")
 
 # ---- colisiones ----
 D("G3D_COLLIDER_ADD_BOX","Anade una caja de colision (AABB) en coordenadas del mundo. Los extremos se ordenan solos.",["min_x","min_y","min_z","max_x","max_y","max_z"],"id de la caja")
-D("G3D_COLLIDER_CLEAR","Elimina todas las cajas de colision.")
+D("G3D_COLLIDER_CLEAR","Elimina todas las cajas de colision. OJO: NO borra las mallas que se anadieron con G3D_COLLIDER_ADD_MODEL / ADD_MESH (son cuerpos estaticos de Jolt): al cambiar de nivel hay que borrarlas con G3D_RIGIDBODY_CLEAR o G3D_RIGIDBODY_DESTROY (con el valor que devolvio la funcion), o el nivel viejo seguira haciendo de suelo y de pared bajo el nuevo.")
 D("G3D_COLLIDER_SET_BOX","Cambia las dimensiones de una caja ya creada.",["caja","min_x","min_y","min_z","max_x","max_y","max_z"])
 D("G3D_COLLIDER_REMOVE_BOX","Elimina una caja de colision.",["caja"])
 json.dump(d, open(R, "w", encoding="utf-8"), ensure_ascii=False, indent=1, sort_keys=True)

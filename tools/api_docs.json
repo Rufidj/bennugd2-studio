@@ -2141,7 +2141,7 @@
   "ret": "-1 si falla"
  },
  "G3D_COLLIDER_CLEAR": {
-  "desc": "Elimina todas las cajas de colision."
+  "desc": "Elimina todas las cajas de colision. OJO: NO borra las mallas que se anadieron con G3D_COLLIDER_ADD_MODEL / ADD_MESH (son cuerpos estaticos de Jolt): al cambiar de nivel hay que borrarlas con G3D_RIGIDBODY_CLEAR o G3D_RIGIDBODY_DESTROY (con el valor que devolvio la funcion), o el nivel viejo seguira haciendo de suelo y de pared bajo el nuevo."
  },
  "G3D_COLLIDER_REMOVE_BOX": {
   "desc": "Elimina una caja de colision.",
@@ -4105,7 +4105,7 @@
   "ret": "id de la escena"
  },
  "G3D_SCENE_DESTROY": {
-  "desc": "Destruye una escena.",
+  "desc": "Destruye una escena con TODAS sus entidades. Su hueco se reutiliza en la siguiente G3D_SCENE_CREATE, asi que se puede ir de un mapa a una carrera y volver cuantas veces haga falta. No toca lo que no es de la escena: los modelos cargados, los materiales, las luces creadas antes de ella, los personajes fisicos (G3D_CHAR_CLEAR_ALL), la colision (G3D_COLLIDER_CLEAR y G3D_RIGIDBODY_CLEAR), la carretera ni las particulas.",
   "params": [
    "escena"
   ]

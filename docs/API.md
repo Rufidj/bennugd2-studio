@@ -192,7 +192,7 @@ Anade una caja de colision (AABB) en coordenadas del mundo. Los extremos se orde
 **Devuelve:** id de la caja
 
 #### `g3d_collider_clear() -> int`
-Elimina todas las cajas de colision.
+Elimina todas las cajas de colision. OJO: NO borra las mallas que se anadieron con G3D_COLLIDER_ADD_MODEL / ADD_MESH (son cuerpos estaticos de Jolt): al cambiar de nivel hay que borrarlas con G3D_RIGIDBODY_CLEAR o G3D_RIGIDBODY_DESTROY (con el valor que devolvio la funcion), o el nivel viejo seguira haciendo de suelo y de pared bajo el nuevo.
 
 #### `g3d_collider_set_box(int caja, float min_x, float min_y, float min_z, float max_x, float max_y, float max_z) -> int`
 Cambia las dimensiones de una caja ya creada.
@@ -1504,7 +1504,7 @@ Crea una escena vacia.
 **Devuelve:** id de la escena
 
 #### `g3d_scene_destroy(int escena) -> int`
-Destruye una escena.
+Destruye una escena con TODAS sus entidades. Su hueco se reutiliza en la siguiente G3D_SCENE_CREATE, asi que se puede ir de un mapa a una carrera y volver cuantas veces haga falta. No toca lo que no es de la escena: los modelos cargados, los materiales, las luces creadas antes de ella, los personajes fisicos (G3D_CHAR_CLEAR_ALL), la colision (G3D_COLLIDER_CLEAR y G3D_RIGIDBODY_CLEAR), la carretera ni las particulas.
 
 #### `g3d_scene_set_active(int escena) -> int`
 Hace activa una escena: es la que se renderiza.

@@ -14,14 +14,15 @@ echo "libmod_3d : $LM3D"
 echo
 
 echo "===== 1) FUENTES ====="
-if [ -f "$LM3D/libmod_3d_zone.c" ]; then
+[ -f "$LM3D/src/libmod_3d_zone.c" ] && LM3DS="$LM3D/src" || LM3DS="$LM3D"   # fuentes en src/ (antes en la raiz)
+if [ -f "$LM3DS/libmod_3d_zone.c" ]; then
     echo "  OK  existe libmod_3d_zone.c"
 else
-    echo "  MAL no existe $LM3D/libmod_3d_zone.c"
+    echo "  MAL no existe $LM3DS/libmod_3d_zone.c"
     echo "      -> ese libmod_3d no es el que necesita el editor"
     echo "      -> https://github.com/Rufidj/libmod_3d"
 fi
-if grep -q "libmod_3d_zone.c" "$LM3D/CMakeLists.txt" 2>/dev/null; then
+if grep -q "libmod_3d_zone.c" "$LM3D/CMakeLists.txt" "$LM3D/libmod_3d_sources.cmake" 2>/dev/null; then
     echo "  OK  esta listado en el CMakeLists de libmod_3d"
 else
     echo "  MAL no esta listado en $LM3D/CMakeLists.txt"

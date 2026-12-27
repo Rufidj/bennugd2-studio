@@ -80,7 +80,13 @@ if(NOT BGD_BIN OR NOT EXISTS "${BGD_BIN}/libmod_3d${CMAKE_SHARED_LIBRARY_SUFFIX}
         "Compila primero BennuGD2 (con el modulo libmod_3d), o indica la ruta:\n"
         "  cmake -S . -B build -DBGD_BIN=/ruta/a/BennuGD2/build/<plat>/bin")
 endif()
-if(NOT EXISTS "${LIBMOD3D}/libmod_3d_zone.h")
+# las fuentes del motor estan en src/ (antes en la raiz del repositorio: se aceptan las dos)
+if(EXISTS "${LIBMOD3D}/src/libmod_3d_zone.h")
+    set(LIBMOD3D_INC "${LIBMOD3D}/src")
+else()
+    set(LIBMOD3D_INC "${LIBMOD3D}")
+endif()
+if(NOT EXISTS "${LIBMOD3D_INC}/libmod_3d_zone.h")
     message(FATAL_ERROR
         "No encuentro las fuentes de libmod_3d en ${LIBMOD3D}.\n"
         "Indica la ruta:  cmake -S . -B build -DLIBMOD3D=/ruta/a/libmod_3d")
@@ -169,7 +175,8 @@ target_compile_definitions(editor3d PRIVATE
 target_include_directories(editor3d PRIVATE
     ${IMGUI_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/fonts
-    ${LIBMOD3D}
+    ${LIBMOD3D_INC}
+    ${LIBMOD3D}/rhi         # g_rhi.h (la capa de dibujo del motor; la misma que libbggpu de BennuGD2)
     ${SDL2_INCLUDE_DIRS}
     /usr/include            # para los #include "SDL2/SDL_image.h" del motor
 )

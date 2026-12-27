@@ -1,8 +1,51 @@
 # Referencia de la API
 
-Generada automaticamente desde los modulos del motor (1154 funciones, 1154 documentadas).
+Generada automaticamente desde los modulos del motor (1330 funciones, 1154 documentadas).
 
 ## Modulo 3d
+### animator
+#### `g3d_animator_create(int) -> int`
+
+#### `g3d_animator_destroy(int) -> int`
+
+#### `g3d_animator_set_entity(int, int) -> int`
+
+#### `g3d_animator_find(int, string) -> int`
+
+#### `g3d_animator_play(int, int, int, float, int) -> int`
+
+#### `g3d_animator_speed(int, int, float) -> int`
+
+#### `g3d_animator_blend(int, int, int, float) -> int`
+
+#### `g3d_animator_mask(int, int, int) -> int`
+
+#### `g3d_animator_weight(int, int, float, float) -> int`
+
+#### `g3d_animator_update(int, float) -> int`
+
+#### `g3d_animator_time(int, int) -> float`
+
+#### `g3d_animator_finished(int, int) -> int`
+
+#### `g3d_animator_current(int, int) -> int`
+
+#### `g3d_animator_root_motion(int, int) -> int`
+
+#### `g3d_animator_root_dx(int) -> float`
+
+#### `g3d_animator_root_dy(int) -> float`
+
+#### `g3d_animator_root_dz(int) -> float`
+
+#### `g3d_animator_ik(int, int, int, float, float, float, float) -> int`
+
+#### `g3d_animator_ik_pole(int, int, float, float, float) -> int`
+
+#### `g3d_animator_look_at(int, int, int, float, float, float, float, float) -> int`
+
+#### `g3d_animator_ik_off(int, int) -> int`
+
 ### camera
 #### `g3d_camera_create() -> int`
 Crea una camara.
@@ -29,10 +72,25 @@ OBSOLETA: no hace nada. Usa G3D_CAMERA_SET_FOV.
 #### `g3d_camera_set_fov(int camara, float fov_grados) -> int`
 Campo de vision vertical de la camara, en GRADOS (por defecto 75). Fija aspecto 16:9, near 0.1 y far 1000.
 
+#### `g3d_camera_set_clip(int, float, float) -> int`
+
 #### `g3d_camera_safe_distance(float objetivo_x, float objetivo_y, float objetivo_z, float dir_x, float dir_y, float dir_z, float distancia, float radio) -> float`
 Para camaras en tercera persona: dado el punto objetivo (t), la direccion hacia donde esta la camara (d), la distancia deseada y un radio, devuelve la distancia a la que se puede poner la camara sin atravesar cajas de colision ni terreno.
 
 **Devuelve:** distancia segura (<= distancia)
+
+### cascade
+#### `g3d_cascade_add(float, float, float, float, float, float, float) -> int`
+
+#### `g3d_cascade_set_style(int, float, float, float) -> int`
+
+#### `g3d_cascade_set_launch(int, float) -> int`
+
+#### `g3d_cascade_set_color(int, float, float, float) -> int`
+
+#### `g3d_cascade_remove(int) -> int`
+
+#### `g3d_cascade_clear() -> int`
 
 ### char
 #### `g3d_char_create(float x, float y, float z, float radio, float altura) -> int`
@@ -217,6 +275,13 @@ Igual que G3D_COLLIDER_ADD_MODEL pero con la malla girada alrededor de Y. OJO: e
 
 **Devuelve:** -1 si falla
 
+### decal
+#### `g3d_decal_add(float, float, float, float, float, float, float, float, float, float, float, float) -> int`
+
+#### `g3d_decal_clear() -> int`
+
+#### `g3d_decal_count() -> int`
+
 ### draw
 #### `g3d_draw_calls() -> int`
 Numero de llamadas de dibujo del ultimo frame. Si es alto, agrupa objetos o usa instancias.
@@ -254,8 +319,28 @@ Lee la rotacion de la entidad en tres variables que se pasan por puntero.
 #### `g3d_entity_set_parent(int entidad, int padre) -> int`
 Hace que una entidad cuelgue de otra (hereda su transformacion).
 
+#### `g3d_entity_set_shadow(int, int) -> int`
+
 #### `g3d_entity_set_collider(int entidad, int solido) -> int`
 Marca (1) o desmarca (0) la entidad como solida para la colision.
+
+#### `g3d_entity_set_part_emissive(int, string, float, float, float) -> int`
+
+#### `g3d_entity_set_part_turn(int, string, float, float) -> int`
+
+#### `g3d_entity_set_part_axis(int, string, float, float, float, float, float, float, float) -> int`
+
+#### `g3d_entity_dent(int, string, float, float, float, float, float, float, float, float, float) -> int`
+
+#### `g3d_entity_dent_reset(int) -> int`
+
+#### `g3d_entity_dent_prepare(int, string) -> int`
+
+#### `g3d_entity_dent_local(int, string, float, float, float, float, float, float, float, float, float) -> int`
+
+#### `g3d_entity_set_wake(int, float, float, float) -> int`
+
+#### `g3d_entity_set_snow(int, float) -> int`
 
 #### `g3d_entity_set_mesh(int entidad, int malla) -> int`
 Cambia la malla de la entidad.
@@ -342,11 +427,20 @@ Quita todas las zonas de fluido.
 #### `g3d_fluid_style(float amplitud, float longitud, float velocidad, float prof_r, float prof_g, float prof_b, float orilla_r, float orilla_g, float orilla_b, float opacidad) -> int`
 Estilo comun de todas las zonas de fluido: olas (amplitud, longitud, velocidad), color profundo (r, g, b), color de orilla (r, g, b) y opacidad (0 transparente a 1 opaco). Sin textura.
 
+#### `g3d_fluid_kind(int) -> int`
+
+#### `g3d_fluid_add_file(string, float) -> int`
+
 #### `g3d_fluid_block_reset() -> int`
 Reinicia la mascara de celdas que bloquean el relleno de lagos y la cobertura de lagos. Llamala antes de preparar rios y lagos nuevos.
 
 #### `g3d_fluid_set_texture(int textura) -> int`
 Textura comun de las zonas de fluido (de g3d_load_texture). 0 la quita.
+
+### fx
+#### `g3d_fx_emit(int, int, float, float, float, float, float, float, float, float, float, float, float, float, float, float) -> int`
+
+#### `g3d_fx_clear() -> int`
 
 ### general
 #### `g3d_raycast(float ox, float oy, float oz, float dx, float dy, float dz, float maxd) -> float`
@@ -375,12 +469,20 @@ NO USAR: variante con tres punteros declarada en el motor, pero su implementacio
 
 **Devuelve:** distancia al impacto, o -1
 
+#### `g3d_error() -> string`
+
+### get
+#### `g3d_get_time_scale() -> float`
+
 ### gltf
 #### `g3d_gltf_set_recenter(int activo) -> int`
 Activa (1) o desactiva (0) el recentrado de los modelos glTF al cargarlos. Afecta solo a las cargas posteriores.
 
 #### `g3d_gltf_set_chunking(float celda) -> int`
 Divide los modelos glTF muy grandes (mapas) en celdas espaciales para poder ocultar las que no se ven. -1 = automatico, 0 = desactivado, mayor que 0 = tamano de celda en unidades. Afecta a las cargas posteriores.
+
+### gpu
+#### `g3d_gpu_integrated() -> int`
 
 ### ibl
 #### `g3d_ibl_refresh() -> int`
@@ -425,6 +527,8 @@ Balanceo por viento del grupo (en el vertex shader, sin animar esqueletos). 0 = 
 #### `g3d_instances_set_distance(int grupo, float distancia) -> int`
 Distancia maxima a la que se dibuja el grupo; mas alla se descarta. Un bosque grande necesita esto y g3d_set_lod.
 
+#### `g3d_instances_set_lod(int, float) -> int`
+
 #### `g3d_instances_clear(int grupo) -> int`
 Vacia el grupo (quita todas sus copias) pero conserva el grupo.
 
@@ -432,6 +536,9 @@ Vacia el grupo (quita todas sus copias) pero conserva el grupo.
 Numero de copias del grupo.
 
 **Devuelve:** numero de copias
+
+### jolt
+#### `g3d_jolt_ground(int) -> int`
 
 ### lake
 #### `g3d_lake_add(float semilla_x, float semilla_z, float superficie, float profundidad) -> int`
@@ -615,6 +722,8 @@ Metalicidad del material, de 0 (no metal) a 1 (metal). Se limita a ese rango.
 #### `g3d_material_set_roughness(int material, float valor) -> int`
 Rugosidad del material, de 0 (espejo) a 1 (mate). Se limita a ese rango.
 
+#### `g3d_material_set_emissive(int, float, float, float) -> int`
+
 #### `g3d_material_set_texture(int material, int ranura, int textura) -> int`
 Asigna una textura (de g3d_load_texture) a una ranura del material: 0 = color (albedo), 1 = normales, 2 = metalico, 3 = rugosidad.
 
@@ -625,6 +734,8 @@ g3d_material_set_texture(mat, 1, g3d_load_texture("Assets/muro_n.png"));
 
 #### `g3d_material_set_map(int material, int tipo, int textura) -> int`
 Asigna un mapa de detalle a un material: 1 = normales, 2 = metalico, 3 = rugosidad. Equivale a g3d_material_set_texture con esas ranuras (el color, ranura 0, solo va por g3d_material_set_texture).
+
+#### `g3d_material_set_parallax(int, float) -> int`
 
 #### `g3d_material_set_outline(int material, int activo) -> int`
 Activa (1) o desactiva (0) el contorno tipo dibujo animado en los objetos con este material.
@@ -654,6 +765,8 @@ Distancia maxima a la camara a la que se vuelve a dibujar el reflejo de un espej
 ### model
 #### `g3d_model_despawn(int raiz) -> int`
 Destruye una entidad raiz creada con G3D_MODEL_SPAWN, todas sus mallas hijas y sus materiales privados. Usala al crear y quitar modelos constantemente para no agotar los huecos de entidades y materiales. Tambien vale para una sola entidad con material (p. ej. un trozo de fractura).
+
+#### `g3d_model_unload(int) -> int`
 
 #### `g3d_model_mesh(int modelo) -> int`
 Primera malla (submalla 0) de un modelo, para usarla en g3d_instances_create o g3d_scatter_mesh.
@@ -823,6 +936,14 @@ Mapa de la submalla i: tipo 1 = normales, 2 = metalico, 3 = rugosidad.
 
 **Devuelve:** manejador de textura, o -1
 
+#### `g3d_model_set_material_map(int, string, int, int) -> int`
+
+#### `g3d_model_set_material_parallax(int, string, float) -> int`
+
+#### `g3d_model_set_material_splat(int, string, int, int, int, int, int, float) -> int`
+
+#### `g3d_model_submesh_material(int, int) -> string`
+
 ### mouse
 #### `g3d_mouse_capture(int activo) -> int`
 Activa (1) o desactiva (0) el raton relativo: oculta y bloquea el cursor y da movimientos limpios sin tope en el borde. Es lo que se usa para girar la camara en primera persona. Reinicia los incrementos.
@@ -848,6 +969,75 @@ Movimiento horizontal del raton en pixeles (positivo a la derecha) en la ultima 
 Movimiento vertical del raton en pixeles (positivo hacia abajo) en la ultima g3d_mouse_update.
 
 **Devuelve:** incremento en Y
+
+### nav
+#### `g3d_nav_set_sources(int) -> int`
+
+#### `g3d_nav_build(float, float, float, float, float) -> int`
+
+#### `g3d_nav_rebuild_area(float, float, float, float) -> int`
+
+#### `g3d_nav_clear() -> int`
+
+#### `g3d_nav_ready() -> int`
+
+#### `g3d_nav_save(string) -> int`
+
+#### `g3d_nav_load(string) -> int`
+
+#### `g3d_nav_path(float, float, float, float, float, float) -> int`
+
+#### `g3d_nav_path_x(int) -> float`
+
+#### `g3d_nav_path_y(int) -> float`
+
+#### `g3d_nav_path_z(int) -> float`
+
+#### `g3d_nav_path_partial() -> int`
+
+#### `g3d_nav_nearest(float, float, float) -> int`
+
+#### `g3d_nav_random() -> int`
+
+#### `g3d_nav_random_near(float, float, float, float) -> int`
+
+#### `g3d_nav_raycast(float, float, float, float, float, float) -> int`
+
+#### `g3d_nav_point_x() -> float`
+
+#### `g3d_nav_point_y() -> float`
+
+#### `g3d_nav_point_z() -> float`
+
+#### `g3d_nav_agent_add(float, float, float, float, float, float) -> int`
+
+#### `g3d_nav_agent_remove(int) -> int`
+
+#### `g3d_nav_agent_target(int, float, float, float) -> int`
+
+#### `g3d_nav_agent_stop(int) -> int`
+
+#### `g3d_nav_agent_teleport(int, float, float, float) -> int`
+
+#### `g3d_nav_agent_set_speed(int, float) -> int`
+
+#### `g3d_nav_agent_x(int) -> float`
+
+#### `g3d_nav_agent_y(int) -> float`
+
+#### `g3d_nav_agent_z(int) -> float`
+
+#### `g3d_nav_agent_vx(int) -> float`
+
+#### `g3d_nav_agent_vy(int) -> float`
+
+#### `g3d_nav_agent_vz(int) -> float`
+
+#### `g3d_nav_agent_state(int) -> int`
+
+#### `g3d_nav_update(float) -> int`
+
+#### `g3d_nav_debug(int) -> int`
 
 ### paint
 #### `g3d_paint_create(int ancho, int alto) -> int`
@@ -887,6 +1077,14 @@ Las particulas que caen por debajo de y reaparecen (para que un chorro desaparez
 
 #### `g3d_particles_clear() -> int`
 Quita todos los emisores.
+
+#### `g3d_particles_set_origin(int, float, float, float) -> int`
+
+#### `g3d_particles_set_velocity(int, float, float, float) -> int`
+
+#### `g3d_particles_set_rate(int, float) -> int`
+
+#### `g3d_particles_set_style(int, float, float) -> int`
 
 ### physics
 #### `g3d_physics_body_create(int a, int b, float c, float d) -> int`
@@ -1056,6 +1254,9 @@ Entidad alcanzada por el ultimo g3d_raycast.
 
 **Devuelve:** id de la entidad, o -1 si fallo
 
+### raytracing
+#### `g3d_raytracing_available() -> int`
+
 ### render
 #### `g3d_render_width() -> int`
 Anchura real, en pixeles, a la que se dibuja la escena (distinta de la ventana si hay FSR).
@@ -1066,6 +1267,41 @@ Anchura real, en pixeles, a la que se dibuja la escena (distinta de la ventana s
 Altura real, en pixeles, a la que se dibuja la escena (distinta de la ventana si hay FSR).
 
 **Devuelve:** pixeles
+
+### replay
+#### `g3d_replay_rec(int, int, float) -> int`
+
+#### `g3d_replay_track(int, int) -> int`
+
+#### `g3d_replay_value(int, float) -> int`
+
+#### `g3d_replay_capture(float) -> int`
+
+#### `g3d_replay_stop() -> int`
+
+#### `g3d_replay_clear() -> int`
+
+#### `g3d_replay_recording() -> int`
+
+#### `g3d_replay_save(string, string) -> int`
+
+#### `g3d_replay_load(string) -> int`
+
+#### `g3d_replay_info() -> string`
+
+#### `g3d_replay_peek(string) -> string`
+
+#### `g3d_replay_start() -> float`
+
+#### `g3d_replay_length() -> float`
+
+#### `g3d_replay_frames() -> int`
+
+#### `g3d_replay_apply(float) -> int`
+
+#### `g3d_replay_get(int, float) -> float`
+
+#### `g3d_replay_get_step(int, float) -> float`
 
 ### rigidbody
 #### `g3d_rigidbody_create(float x, float y, float z, float hx, float hy, float hz, float masa) -> int`
@@ -1563,6 +1799,9 @@ Altura maxima de escalon que puede subir el jugador, definida en el mapa.
 
 **Devuelve:** altura de escalon
 
+### screen
+#### `g3d_screen_create(int, float, float, float, float, float, float, int, int) -> int`
+
 ### set
 #### `g3d_set_sun(float t) -> int`
 Ciclo dia/noche en un solo numero: t da una vuelta completa cada 1.0 (0 = amanecer, 0.25 = mediodia, 0.5 = atardecer, 0.75 = medianoche). Mueve la luz direccional principal de la escena (direccion, color calido cerca del horizonte, intensidad de 0 de noche a 1.6 al mediodia) y ajusta la luz ambiente. Necesita que la escena tenga una luz direccional. Para que los reflejos sigan al sol llama despues a g3d_ibl_refresh.
@@ -1589,6 +1828,8 @@ Niebla lineal. Los objetos a distancia menor que inicio no se tocan y a distanci
 ```
 g3d_set_fog(1, 0.75, 0.85, 0.95, 40.0, 220.0);
 ```
+
+#### `g3d_set_fog_sky(float) -> int`
 
 #### `g3d_set_wireframe_mode(int activo) -> int`
 Dibuja solo las aristas de los triangulos (1) o normal (0). Sirve para depurar mallas.
@@ -1635,6 +1876,34 @@ g3d_set_smaa(1);
 g3d_set_fsr(1, 0.667, 0.2);
 ```
 
+#### `g3d_set_taa(int) -> int`
+
+#### `g3d_set_fsr3(int, float, float) -> int`
+
+#### `g3d_set_dlss(int, int) -> int`
+
+#### `g3d_set_dlss_model(int) -> int`
+
+#### `g3d_set_auto_exposure(int, float, float) -> int`
+
+#### `g3d_set_exposure_range(float, float) -> int`
+
+#### `g3d_set_grading(float, float, float, float) -> int`
+
+#### `g3d_set_lens(float, float, float) -> int`
+
+#### `g3d_set_lut(string, float) -> int`
+
+#### `g3d_set_dof(int, float, float, float) -> int`
+
+#### `g3d_set_motion_blur(int, float) -> int`
+
+#### `g3d_set_volumetric_fog(int, float, float, float, float) -> int`
+
+#### `g3d_set_volumetric_fog_distance(float) -> int`
+
+#### `g3d_set_volumetric_fog_light(float, float, float) -> int`
+
 #### `g3d_set_fsr_height(int activo, int alto, float nitidez) -> int`
 Como g3d_set_fsr pero indicando la altura interna de render en pixeles (por ejemplo 720), en vez de una fraccion; asi sigue valiendo si cambias el tamano de la ventana. Nunca renderiza por encima de la pantalla.
 
@@ -1642,6 +1911,8 @@ Como g3d_set_fsr pero indicando la altura interna de render en pixeles (por ejem
 g3d_set_smaa(1);
 g3d_set_fsr_height(1, 720, 0.2);
 ```
+
+#### `g3d_set_output(int, int, int) -> int`
 
 #### `g3d_set_exposure(float exposicion) -> int`
 Exposicion del HDR: multiplica el brillo final (1.0 por defecto; los negativos se toman como 0). Sube para escenas oscuras, baja para quemadas.
@@ -1687,6 +1958,8 @@ Activa (1) o desactiva (0) el descarte de objetos fuera del campo de vision de l
 #### `g3d_set_backface_cull(int activo) -> int`
 Activa (1) o desactiva (0) el descarte de las caras traseras de los triangulos. Desactivarlo se ve util en hojas o telas de una sola cara.
 
+#### `g3d_set_time_scale(float) -> int`
+
 #### `g3d_set_spawn_parent(int entidad) -> int`
 Padre de creacion: lo que crees a continuacion (entidades, sprites...) queda colgado de esta entidad y se mueve con ella. Pasa -1 para volver a crear sin padre.
 
@@ -1705,6 +1978,18 @@ Registra una malla de terreno (de g3d_primitive_terrain, ya modelada con g3d_ter
 t = g3d_primitive_terrain(128, 200.0, 12.0, 20.0, 7);
 g3d_set_terrain_collider(t);
 ```
+
+#### `g3d_set_auto_relief(float) -> int`
+
+#### `g3d_set_raytracing(int) -> int`
+
+#### `g3d_set_detail_cull(float) -> int`
+
+#### `g3d_set_auto_lights(float) -> int`
+
+#### `g3d_set_strict(int) -> int`
+
+#### `g3d_set_log_level(int) -> int`
 
 ### sky
 #### `g3d_sky_set_gradient(float cenit_r, float cenit_g, float cenit_b, float horizonte_r, float horizonte_g, float horizonte_b) -> int`
@@ -1834,6 +2119,11 @@ Coordenada Z de tesela de la tesela i de la lista de descarga.
 Numero de teselas que estan ahora dentro del anillo.
 
 **Devuelve:** numero de teselas
+
+### taa
+#### `g3d_taa_blend(float) -> int`
+
+#### `g3d_taa_reset() -> int`
 
 ### terrain
 #### `g3d_terrain_paint(int terreno, int lienzo, int textura, float repeticion, float x, float z, float radio, float opacidad) -> int`
@@ -2009,6 +2299,8 @@ Reflejos en espacio de pantalla sobre el agua. activo 1/0 y fuerza.
 #### `g3d_water_set_ocean(float dir_x, float dir_z, float amplitud) -> int`
 Oleaje de mar abierto: direccion (x, z) en la que avanzan las olas y amplitud del oleaje que rompe en la orilla (0 = desactivado).
 
+#### `g3d_water_set_field_max(int) -> int`
+
 #### `g3d_water_set_tessellation(int activo) -> int`
 Activa (1) o desactiva (0) las olas con volumen real por teselado (requiere GL4; por defecto activo si se dispone de el).
 
@@ -2027,8 +2319,14 @@ Salpicaduras: intensidad (0 = sin ellas, 1 por defecto) y velocidad minima del a
 #### `g3d_water_set_caustics(float fuerza) -> int`
 Caustica: la red de luz que el agua proyecta en el fondo. 0 la apaga; 1 es la fuerza por defecto.
 
+#### `g3d_water_set_inland(float) -> int`
+
 #### `g3d_water_set_underwater_look(float visibilidad, float rayos) -> int`
 Aspecto bajo el agua cuando la camara esta sumergida: visibilidad (hasta donde se ve) y fuerza de los rayos de luz (0 = ninguno).
+
+#### `g3d_water_volume_add(float, float, float, float, float, float, float, float, float, float, float) -> int`
+
+#### `g3d_water_volume_clear() -> int`
 
 #### `g3d_water_create(float nivel, float tamano, int subdiv) -> int`
 Crea la superficie de agua global a la altura nivel, de tamano x tamano unidades y subdividida subdiv veces por lado, y la activa. Con olas animadas, reflejo Fresnel, brillo del sol y transparencia. Despues se afina con g3d_water_set_*.
@@ -2049,6 +2347,20 @@ Altura de la superficie del agua (mar, lago o rio) en un punto.
 ```
 if (g3d_water_level_at(px, pz) > py) nadando = 1; end
 ```
+
+#### `g3d_water_wake_enable(float, int) -> int`
+
+#### `g3d_water_wake_center(float, float) -> int`
+
+#### `g3d_water_wake_push(float, float, float, float, float, float, float) -> int`
+
+#### `g3d_water_wake_impulse(float, float, float, float) -> int`
+
+#### `g3d_water_wake_height(float, float) -> float`
+
+#### `g3d_water_wake_foam(float, float) -> float`
+
+#### `g3d_water_wake_set_style(float, float, float) -> int`
 
 #### `g3d_water_set_waves(float amplitud, float longitud, float velocidad) -> int`
 Olas: amplitud maxima, longitud de onda base y velocidad de la animacion.
@@ -2112,6 +2424,25 @@ Multiplicador de la velocidad de flujo (1 = normal). Valores bajos dan un liquid
 
 #### `g3d_watersim_set_evaporation(float tasa) -> int`
 Agua que se evapora o se absorbe por segundo en todas partes. Mantiene los rios finos y seca los charcos sueltos. 0 = el agua solo sale por los bordes del mapa. Ponla a 0 si quieres que un rio alimentado por un manantial no se seque.
+
+### weather
+#### `g3d_weather_set(int, float) -> int`
+
+#### `g3d_weather_puddle(float, float) -> float`
+
+#### `g3d_weather_wetness(float, float, float) -> int`
+
+#### `g3d_weather_wind(float, float) -> int`
+
+#### `g3d_weather_style(float, float, float, float, float, float) -> int`
+
+#### `g3d_weather_cover(float, float, float) -> float`
+
+#### `g3d_weather_shelter() -> float`
+
+#### `g3d_weather_snow(float) -> int`
+
+#### `g3d_weather_hole(float, float, float, float) -> int`
 
 ### world
 #### `g3d_world_rebase(float dx, float dy, float dz) -> int`
@@ -4858,6 +5189,38 @@ Direccion IP del otro extremo de una conexion.
 
 **Devuelve:** la direccion
 
+#### `net_udp_open(int) -> pointer`
+
+#### `net_udp_sendto(pointer, string, int, pointer, int) -> int`
+
+#### `net_udp_recv(pointer, pointer, int) -> int`
+
+#### `net_udp_from_ip(pointer) -> string`
+
+#### `net_udp_from_port(pointer) -> int`
+
+#### `net_udp_close(pointer) -> int`
+
+#### `net_udp_stun(pointer, string, int) -> string`
+
+#### `net_voice_start() -> int`
+
+#### `net_voice_stop() -> int`
+
+#### `net_voice_encode(pointer, int, int) -> int`
+
+#### `net_voice_decode(int, pointer, int) -> int`
+
+#### `net_voice_speaking(int) -> int`
+
+#### `net_voice_level() -> int`
+
+#### `net_voice_volume(int) -> int`
+
+#### `net_voice_gate(int) -> int`
+
+#### `net_getlocaladdr() -> string`
+
 #### `net_is_new_connection(pointer conexion) -> int`
 Indica, para una conexion que ha salido de NET_WAIT, si es un cliente nuevo que se ha conectado a un servidor.
 
@@ -5352,6 +5715,8 @@ Volumen del video, de 0 a 128. El audio sale por el mismo dispositivo que la mus
 Conversion del color en la GPU para los videos que se abran despues (1 por defecto). Con 0 se hace por software. Solo vale para video yuv420p de 8 bits; con otros formatos, o si el motor grafico no puede, se usa el software solo.
 
 **Devuelve:** el valor fijado
+
+#### `video_use_audio(int) -> int`
 
 #### `video_gpu(int video) -> int`
 Indica si un video se esta convirtiendo en la GPU.

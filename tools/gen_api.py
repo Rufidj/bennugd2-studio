@@ -36,7 +36,7 @@ def categoria(nombre, modulo):
 
 def leer():
     funcs = []
-    for f in sorted(glob.glob(os.path.join(RAIZ, "libmod_*", "libmod_*_exports.h"))):
+    for f in sorted((glob.glob(os.path.join(RAIZ, "libmod_*", "libmod_*_exports.h")) + glob.glob(os.path.join(RAIZ, "libmod_*", "src", "libmod_*_exports.h")))):
         modulo = re.search(r"libmod_([a-z0-9]+)_exports", f).group(1)
         for linea in open(f, encoding="utf-8", errors="replace"):
             if linea.lstrip().startswith("//"):

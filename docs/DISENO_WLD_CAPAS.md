@@ -1,0 +1,274 @@
+# Mapas .wld con capas: diseño
+
+Estado: **aprobado**; en implementación por fases. Fecha: 2026-12-28.
+
+Objetivo: seguir cargando los .wld de DIV Games Studio 2 tal cual y añadir un formato nuevo, con la misma
+extensión, que admita varias plantas (capas), puertas, ascensores, escaleras, texturas animadas, cristales,
+objetos 3D y el resto del motor. Se edita en editor3d (Linux y Windows) con un modo «planta».
+
+---
+
+## 1. Punto de partida
+
+**El cargador actual** ([libmod_3d_wld.c](../../libmod_3d/src/libmod_3d_wld.c)):
+- Lee el bloque compilado del .wld de DIV: puntos, regiones (suelo, techo, texturas), paredes (dos lados,
+  tres texturas), banderas y datos generales.
+- Las paredes forman un grafo plano. Cada cara del grafo es un trozo de suelo de una región, con agujeros
+  (pilares, fosos). Suelos y techos se triangulan; cada pared se levanta según las alturas de sus dos lados.
+- El resultado son mallas 3D normales del motor, con colisión Jolt y luces automáticas.
+
+**El límite:** en cada punto (x, z) hay un solo suelo y un solo techo. Es una limitación de los datos, no
+del motor: no caben habitaciones superpuestas, puentes ni rampas.
+
+**La idea central del diseño: una capa es exactamente un mapa de DIV.** Cada capa es un grafo plano como
+el de ahora, y el código que ya convierte un mapa de DIV en mallas sirve para cada capa sin cambios. Un .wld
+de DIV es un mapa de una sola capa. Lo nuevo es lo que pasa *entre* capas.
+
+## 2. Cómo lo resolvieron otros
+
+| Sistema | Cómo apila plantas | Qué aprendemos |
+|---|---|---|
+| DIV 2 (modo 8) | no apila: un suelo por punto | la base, y lo que hay que superar |
+| Doom | no apila; GZDoom añade «suelos 3D» con sectores de control | funciona, pero editar sectores de control es incómodo: el usuario no ve lo que dibuja |
+| Build (Duke Nukem 3D) | trucos con portales; EDuke32 añade TROR («true room over room»): sectores unidos por techo y suelo | apilar sectores enlazados es lo natural; en Build cuesta porque el dibujo es por portales |
+| Marathon | polígonos que se solapan en el plano | el solape solo da problemas si el motor dibuja por portales |
+| Editores de bloques (TrenchBroom, Hammer) | todo es 3D libre con bloques | muy potente, pero se pierde la sencillez de dibujar una planta |
+
+Nuestro motor dibuja mallas 3D de verdad, sin portales, así que no tenemos las restricciones de Build ni
+de Marathon. Cogemos lo cómodo de cada uno: **dibujar en planta como DIV, apilar plantas como TROR y
+verlo en 3D en vivo**.
+
+## 3. Modelo de datos
+
+### 3.1 Mapa
+- Lista ordenada de **capas** (Planta 0, Planta 1…).
+- Lista de **texturas** y **materiales** (sección 3.5).
+- Lista de **objetos** (entidades del motor: modelos, luces, zonas, sonidos, puntos de salida…), cada uno
+  anclado a una capa.
+- Datos generales: nombre, cielo, niebla, luz ambiente, unidades.
+
+**Unidades:** metros del motor, en coma flotante, con Y hacia arriba. Desaparecen la escala 1/40 y el
+`FIN_GRID - y` de DIV: el conversor los aplica una sola vez al importar.
+
+### 3.2 Capa
+- Nombre, **elevación** (altura base en metros), visible y bloqueada (solo para el editor).
+- Su propio grafo plano: **vértices**, **paredes** y **sectores**. Dentro de una capa rigen las reglas de
+  DIV: las paredes no se cruzan y cada zona pertenece a un solo sector.
+- Entre capas no hay reglas de solape: una capa puede tener cualquier forma encima de otra.
+- Los vértices **no se comparten** entre capas. Para que las paredes de dos plantas coincidan, el editor
+  ajusta los vértices a los de la capa de abajo (sección 6.3). Compartirlos ataría las plantas entre sí:
+  mover una pared de la planta baja movería la de arriba.
+
+### 3.3 Sector (la «región» de DIV)
+- Altura de suelo y de techo, **relativas a la elevación de su capa**. Subir una planta entera es cambiar
+  un solo número.
+- Texturas de suelo y techo, luz del sector, etiqueta (`tag`, como en DIV) para que los scripts lo
+  encuentren.
+- **Indicadores:**
+  - `sin_techo`: no se dibuja techo, se ve lo de arriba (huecos de escalera, patios, atrios).
+  - `sin_suelo`: no se dibuja suelo (pozos que bajan a la capa de abajo).
+  - `cielo`: el techo es cielo (como en DIV).
+- **Grosor de losa** (forjado): en capas por encima de la 0, el suelo es un bloque macizo con cara
+  superior, cara inferior y cantos. Así se ve el techo de la planta de abajo y la fachada no tiene rendijas.
+  Por defecto 0,25 m; 0 en la planta baja.
+- **Bloque** (muro grueso, pilar, pretil): un sector macizo (suelo = techo) con grosor de losa. Se dibuja
+  como una caja: cara de arriba a la altura del suelo, cara de abajo `grosor` más abajo y cantos. Los
+  sectores de alrededor ven sus lados como paredes. Así las paredes tienen grosor de verdad (casa de
+  ejemplo: 0,2 m) y los huecos de puerta muestran el canto. Hecho en el motor (fase 2).
+- **Pendiente** (fase posterior, sección 8): plano de suelo o techo inclinado, como en Build. Da rampas.
+- **Movimiento** opcional (sección 5): puertas y ascensores.
+
+### 3.4 Pared
+- Dos vértices; sector a cada lado (o vacío).
+- Texturas superior, central e inferior, desplazamiento de textura, como en DIV.
+- La textura **central** de una pared entre dos sectores es la de rejas y ventanas: con un material
+  transparente es un **cristal** (sección 3.5).
+- Indicadores: `maciza` (colisión aunque tenga hueco), `doble_cara`, `sin_colision`.
+
+### 3.5 Texturas y materiales
+- **Textura:** un gráfico de un FPG (como ahora, con `fpg_load` en BennuGD3) o un archivo de imagen.
+- **Textura animada:** lista de gráficos con fotogramas por segundo, o desplazamiento continuo de UV
+  (cascadas, cintas, agua). Lo resuelve el material, así que vale para suelos, techos y paredes.
+- **Material:** textura y además lo del motor: transparencia y opacidad (cristal), brillo y rugosidad,
+  emisivo (pantallas, neones), mapa de normales y relieve.
+
+## 4. Lo que pasa entre capas (la parte difícil)
+
+**Implementado en la fase 2** con esta regla, que evita tener que recortar polígonos entre capas: **cada capa vive
+en su franja de alturas** (los techos de una capa llegan como mucho a la cara inferior de las losas de la de arriba).
+Así:
+- la losa dibuja su cara inferior (1 cm más arriba, para no parpadear contra un techo de abajo a la misma altura) y
+  sus cantos hacia el vacío (fachada, con el gráfico de la pared) y hacia los huecos (con el de la losa);
+- un hueco es un sector sin gráfico de suelo; un techo sin gráfico está abierto hacia arriba;
+- la escalera sube dentro de la capa de abajo, bajo techo abierto, y su último peldaño es el canto de la losa;
+- un antepecho es una franja cuyo suelo es la parte de arriba del antepecho y cuya losa baja hasta la cara inferior
+  del balcón.
+
+Ejemplo completo: `libmod_3d/tools/wld_gen/casa.py`. Lo que sigue es el análisis original.
+
+
+Esto es lo que hay que estudiar bien. Casos y su regla:
+
+| Caso | Regla |
+|---|---|
+| Un sector de la planta 1 encima de uno de la 0 | se dibujan el techo de abajo y la losa de arriba (cara inferior incluida) |
+| Losa por debajo del techo de abajo (se meten uno en el otro) | el editor lo marca en rojo; al construir se recorta el techo de abajo |
+| Hueco entre el techo de abajo y la losa | se ve como cámara de aire; el editor ofrece «ajustar el techo a la losa» |
+| Fachada | cada planta levanta sus paredes exteriores y la losa pone su canto: la fachada sale continua sin trabajo extra |
+| Balcón (losa que sobresale de la planta de abajo) | sale solo: la losa tiene cantos y cara inferior |
+| Hueco de escalera o atrio | en la planta de arriba no hay sector en esa zona y abajo el sector lleva `sin_techo` y su techo sube hasta el de arriba; lo crea una herramienta, no a mano |
+| Pozo hacia abajo | sector con `sin_suelo` encima de un sector de la capa inferior |
+
+**Comprobaciones** que el editor muestra en un panel (clic para ir al sitio):
+- Paredes que se cruzan dentro de una capa, sectores sin cerrar, techo por debajo del suelo.
+- Losas que se meten en el techo de abajo.
+- Huecos de escalera sin escalera debajo, ascensores sin hueco encima.
+- Zonas donde no cabe el personaje (techo a menos de su altura).
+
+**Consultas desde los scripts.** Hoy `G3D_WLD_FLOOR(x, z)` da el único suelo. Con capas hay varios suelos
+por punto, así que se añade la altura de referencia:
+- `G3D_WLD_FLOOR_AT(x, y, z)`: el suelo más alto por debajo de y.
+- `G3D_WLD_CEIL_AT(x, y, z)`: el techo más bajo por encima de y.
+- `G3D_WLD_SECTOR_AT(x, y, z)`: el sector donde está el punto (para etiquetas y zonas).
+
+`G3D_WLD_FLOOR(x, z)` se mantiene y busca en la capa 0, para que los programas viejos sigan funcionando.
+
+## 5. Puertas y ascensores
+
+**Por qué es lo más delicado:** hoy todo el mapa es una malla estática. Lo que se mueve tiene que ir en su
+propia entidad (para moverlo sin rehacer mallas) y con su propio cuerpo de colisión.
+
+**Sector móvil:** qué se mueve (suelo, techo o los dos), alturas de origen y destino, velocidad, espera
+antes de volver, sonido, y **disparador**: tecla de usar delante, entrar en una zona, una regla de editor3d
+o una llamada desde el script por etiqueta (`G3D_WLD_MOVER_START(tag)`).
+
+- **Puerta vertical** (como en Doom): el sector de la puerta es un bloque que sube hasta meterse en el
+  techo. El bloque se encoge desde abajo en vez de desplazarse, para no atravesar la losa de la planta de
+  arriba. La textura va fija al mundo, así que se desliza como en Doom en vez de aplastarse.
+- **Puerta de modelo:** un objeto 3D (glTF) con bisagra o corredera, para puertas que giran. Es un objeto
+  normal con un comportamiento; no necesita nada del formato.
+- **Ascensor:** el suelo del sector es una plataforma (losa con cantos) que viaja dentro de su hueco. El
+  hueco son paredes estáticas desde el suelo de la planta de abajo hasta el techo de la de arriba, y en la
+  planta de arriba no hay sector sobre él. Así la plataforma nunca atraviesa nada.
+
+**Trabajo nuevo en el motor** (no existe hoy):
+- Cuerpos **cinemáticos** en Jolt: hoy solo hay estáticos y dinámicos.
+- Que el personaje vaya **montado** sobre una plataforma que se mueve (heredar su velocidad) y que una
+  puerta que baja no lo atraviese (empujarlo o pararse).
+
+## 6. Editor: modo planta en editor3d
+
+### 6.1 Por qué editor3d y no el editor de DIV
+- El editor de DIV del repositorio es GPL-3.0 y vive dentro de la interfaz de DIV (era DOS). Usarlo
+  obligaría a hacer el editor GPL-3.0 y supondría reescribirlo casi entero.
+- editor3d ya tiene visor 3D con el motor, objetos, luces, reglas, procesos, HUD y editor de código, y
+  compila en Linux y Windows. Solo le falta dibujar en planta.
+- El editor de DIV sirve de **referencia de manejo**, no de código.
+
+### 6.2 Dónde va el código
+- **Núcleo C compartido en libmod_3d (MIT):** estructura del mapa con capas, leer y guardar los dos
+  formatos, operaciones de edición (añadir vértice, partir pared, dibujar sector, borrar) y comprobaciones.
+  Así el motor y el editor usan el mismo código y lo que ve el editor es lo que carga el juego.
+- **Editor:** archivos nuevos (`planta.cpp/.h`) en vez de crecer `main.cpp`, que ya tiene 15 000 líneas.
+
+### 6.3 Manejo
+- **Vista planta** 2D con rejilla, ampliación y desplazamiento, y **vista 3D** en vivo al lado (o
+  alternando con una tecla). Lo que se dibuja aparece en 3D al momento.
+- **Panel de capas:**
+  - lista con ojo (visible) y candado (bloqueada);
+  - «Nueva capa encima»: pide elevación (por defecto, el techo más alto de la capa actual) y **ofrece copiar
+    el contorno** de la capa de abajo, que es lo habitual en un edificio;
+  - duplicar, subir o bajar en la lista, borrar;
+  - cambiar la elevación mueve la planta entera.
+- **Capa de abajo en transparencia** (papel cebolla) y ajuste de vértices a ella, para alinear muros.
+- **Herramientas:**
+  - dibujar sector: se cierra al volver al primer punto; dibujar dentro de otro sector lo parte, como en DIV;
+  - mover vértice, pared o sector; partir pared; borrar;
+  - pintar textura: paleta con los gráficos del FPG, y clic en suelo, techo o pared, en planta o en 3D;
+  - alturas: arrastrar suelo o techo directamente en la vista 3D;
+  - escalera, hueco, puerta, ascensor y cristal (sección 7);
+  - colocar objeto: modelos, luces y el resto, como en editor3d.
+- **Deshacer y rehacer** en todo.
+- **Abrir un .wld de DIV:** se convierte a una capa. «Guardar» escribe el formato nuevo y avisa de que DIV
+  ya no podrá abrirlo; «Guardar como» permite elegir otro nombre.
+- **Jugar:** botón que lanza el mapa con el motor, como el resto de editor3d.
+
+## 7. Herramientas compuestas
+
+Para que no haya que construir a mano lo que tiene varias piezas:
+
+| Herramienta | Qué hace |
+|---|---|
+| **Escalera** | se dibuja el rectángulo y la dirección de subida; crea N sectores escalón (alto ≤ 0,5 m, lo que sube el personaje) hasta el suelo de la capa de arriba y abre el hueco encima |
+| **Hueco** | se dibuja un polígono que atraviesa dos capas: quita ese trozo de la de arriba y pone `sin_techo` abajo |
+| **Puerta** | se dibuja la puerta en una pared: crea el sector fino de puerta, sus dinteles y su movimiento |
+| **Ascensor** | se dibuja el hueco: crea las paredes del hueco en las plantas que atraviesa, la plataforma y su recorrido |
+| **Cristal** | se elige una pared entre dos sectores: le pone textura central y material transparente |
+
+## 8. Formato de archivo (implementado en la fase 1)
+
+La especificación exacta está al principio de `libmod_3d/src/libmod_3d_wldmap.c`; aquí, lo esencial.
+
+**Misma extensión, otra cabecera:**
+- DIV: `wld\x1a\x0d\x0a\x01\x00`.
+- Nuevo: `wld\x1a\x0d\x0a\x02\x00`. El cargador elige por ese byte, y DIV rechaza el nuevo en lugar de
+  leerlo mal.
+
+**Por bloques:** 4 letras, tamaño de 32 bits y los datos. El lector salta los bloques que no conoce.
+
+**Listas con tamaño de registro:** cada lista guarda cuántos registros tiene y cuánto ocupa cada uno. El lector
+toma del principio de cada registro los campos que conoce y salta el resto; los campos que le faltan a un registro
+corto valen 0. Por eso **los campos nuevos solo se añaden al final de un registro, y 0 debe significar «como
+antes»**. Así un mapa nuevo abre en un motor más viejo y uno viejo en un motor nuevo.
+
+| Bloque | Contenido |
+|---|---|
+| `INFO` | 1 registro: texel (metros por texel), cielo, título[32] |
+| `CAPA` | una por capa, hecha a su vez de bloques: |
+| `  HEAD` | 1 registro: nombre[32], elevación |
+| `  VERT` | x, z en `double` (metros) |
+| `  SECT` | suelo, techo (`float`, sobre la elevación), textura de suelo y de techo, etiqueta |
+| `  WALL` | v0, v1, delante, detrás, texturas superior, central e inferior, desplazamiento x e y (`float`), etiqueta |
+| `  FLAG` | x, z en `double`, número |
+
+Little endian; `float` y `double` IEEE. Las coordenadas van en `double` para que convertir un mapa de DIV no pierda
+nada: el convertido construye exactamente lo mismo que el original.
+
+Bloques previstos para fases siguientes: `TEXS` (texturas, PNG y animadas), `MATS` (materiales), `MOVE`
+(sectores móviles) y `OBJS` (objetos del motor).
+
+**Lectura segura:** un archivo cortado, con listas que dicen tener más de lo que caben o con números no finitos se
+rechaza sin colgarse ni salirse de la memoria (probado con miles de archivos dañados bajo AddressSanitizer). El
+guardado escribe a un archivo temporal y lo renombra.
+
+## 9. Construcción en el motor
+
+1. **Leer** cualquiera de los dos formatos a la misma estructura en memoria (mapa con capas).
+2. **Por capa**, el algoritmo de hoy: grafo plano → caras → suelos, techos y paredes.
+3. **Entre capas:** losas con canto y cara inferior, recorte de techos que chocan con losas, huecos.
+4. **Sectores móviles** fuera de la malla estática: cada uno en su entidad y su cuerpo cinemático.
+5. **Mallas por capa y por material**, para que el motor descarte por visibilidad lo que no se ve
+   (una planta entera cuando estás en otra).
+6. Colisión, luces automáticas y objetos, como ahora.
+
+## 10. Fases
+
+Cada fase termina con algo que se puede comprobar:
+
+| Fase | Contenido | Comprobación |
+|---|---|---|
+| 0 | separar el cargador en *leer → mapa en memoria → construir* | los mapas de DIV salen idénticos (comparar capturas con las de ahora) |
+| 1 | formato nuevo: leer, guardar y convertir desde DIV, en el núcleo C | DIV → nuevo → construir da lo mismo; leer y guardar da el mismo archivo |
+| 2 | capas en la construcción: elevación, losas, huecos, comprobaciones, `*_AT` | casa de dos plantas hecha por código, recorrida en DemoWLD |
+| 3 | editor3d modo planta: capas, dibujar, editar, texturas, vista 3D, deshacer, abrir DIV, guardar | dibujar la casa de la fase 2 en el editor y jugarla |
+| 4 | escaleras, huecos, cristales, texturas animadas | edificio con escalera y ventanas |
+| 5 | puertas y ascensores (cuerpos cinemáticos, personaje sobre plataformas) | puerta y ascensor entre plantas, en juego |
+| 6 | objetos del motor dentro del mapa (modelos, luces, agua, fuego, zonas, reglas) | mapa con objetos y reglas cargado desde el juego |
+| 7 | pendientes (rampas) | rampa entre dos plantas |
+
+## 11. Decisiones (tomadas el 2026-12-28)
+
+1. **Texturas:** las dos, FPG y PNG con materiales completos (normales, relieve).
+2. **Puertas:** las dos, verticales estilo Doom y de modelo glTF; también correderas dentro de la pared.
+3. **Pendientes (rampas):** cuando hagan falta; no tienen fase fija.
+4. **«Jugar» desde el editor:** con BennuGD2 y BennuGD3 si se puede; si no, BennuGD3.

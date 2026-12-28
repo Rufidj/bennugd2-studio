@@ -328,6 +328,46 @@ Limitaciones:
 - Las puertas son cajas (AABB).
 - No hay sonido todavía.
 
+### 6.7 Estado (fase 6a, objetos, 2026-12-28)
+
+- **Formato:** bloque `OBJS` por capa (sección 8). Cada objeto tiene tipo, posición (x, z y altura sobre el suelo
+  que tiene debajo), giro, cabeceo y alabeo, escala o tamaño, color, dos valores que dependen del tipo, etiqueta,
+  indicadores, nombre[32] y ruta[128]. Todo a 0 = su valor de siempre.
+- **Tipos:**
+  - *Modelo*: un `.glb`, `.gltf`, `.obj` o `.fbx` con ruta relativa al mapa. Con *Sólido*, una caja a su alrededor
+    que no se atraviesa.
+  - *Luz*: puntual o *Foco*, con *Sombras* opcionales.
+  - *Fuego*: el de `G3D_FIRE_ADD`, con llamas, luz, humo y brasas.
+  - *Humo*: una columna del humo iluminado de `G3D_FX`.
+  - *Zona*: una caja invisible girada; el juego pregunta en cuál está.
+- **Motor** (`libmod_3d_wldobj.c`):
+  - `G3D_WLD_OBJECTS(escena)` los pone y `G3D_WLD_OBJECTS_CLEAR` los quita. Cada archivo de modelo se carga una vez.
+    El fuego y el humo cuelgan de una entidad vacía de la escena, así que se van con ella.
+  - Para el juego: `G3D_WLD_OBJECT_COUNT`, `_FIND`, `_KIND`, `_TAG`, `_NAME`, `_X`, `_Y`, `_Z` y `_HANDLE` (la
+    entidad o la luz en que se convirtió), y `G3D_WLD_ZONE_AT`.
+- **Editor:** herramienta *Objeto* (DECORAR). Pone el tipo elegido en Propiedades; se elige y arrastra con
+  *Seleccionar* y Supr lo quita. En planta, cada uno es un cuadrado con su letra (M, L, F, H, Z), su nombre, hacia
+  dónde mira y, si es una zona, su caja. El panel muestra los campos de su tipo y un desplegable con los modelos que
+  hay junto al mapa. La vista 3D los enseña y *Jugar* los pone (y escribe arriba el nombre de la zona).
+  Orden de guion: `objeto tipo x z [campo valor]...`. Tipos: modelo, luz, fuego, humo, zona. Campos: nombre, ruta,
+  tag, y, giro, cabeceo, alabeo, escala, ancho, alto, fondo, color r g b, intensidad, alcance, tam, cantidad,
+  solido, sombra, foco.
+  Al copiar una capa se copian sus objetos.
+- **Comprobación:** `DemoWLD/oficina6.wld` (fuentes en `oficina6_src/`; `muebles.py` hace los muebles en `.glb`).
+  Es la oficina de la fase 5 amueblada, con 89 objetos y 0 problemas:
+  - mostrador con un foco encima, plantas;
+  - mesas de reuniones con sillas, puestos con pantalla;
+  - siete racks sólidos y la luz azul de la sala de servidores;
+  - una hoguera en la plaza y humo en la azotea;
+  - tres zonas con nombre.
+
+  En juego (BennuGD3, Vulkan) se ve todo y el letrero dice la zona.
+- **Trampa:** el motor convierte en bombilla toda pieza con emisivo de 0,8 o más (`G3D_AUTO_LIGHTS`). Cientos de
+  LED y pantallas así quemaban la imagen en blanco. Los muebles usan menos de 0,8 para brillar sin alumbrar.
+
+Pendiente (6b, 6c): puertas de modelo glTF con bisagra, reglas en las zonas (al entrar: mover una etiqueta, un
+mensaje, teletransportar), sonido y agua.
+
 ## 7. Herramientas compuestas
 
 Para que no haya que construir a mano lo que tiene varias piezas:
@@ -365,13 +405,14 @@ antes»**. Así un mapa nuevo abre en un motor más viejo y uno viejo en un moto
 | `  SECT` | suelo, techo (`float`, sobre la elevación), textura de suelo y de techo, etiqueta, losa y su textura (fase 2), movimiento, hasta, velocidad y espera (fase 5) |
 | `  WALL` | v0, v1, delante, detrás, texturas superior, central e inferior, desplazamiento x e y (`float`), etiqueta, indicadores (1 = panel; fase 4) |
 | `  FLAG` | x, z en `double`, número |
+| `  OBJS` | (fase 6; solo si hay) tipo, x, z en `double`, altura, giro, cabeceo, alabeo, escala x y z, r g b, p0, p1, etiqueta, indicadores, nombre[32], ruta[128] (236 bytes) |
 | `TEXS` | (fase 4; solo si hay) código, tipo (0 gráfico, 1 imagen, 2 animada), primero, cuántos, fps, opacidad, ruta[128] |
 
 Little endian; `float` y `double` IEEE. Las coordenadas van en `double` para que convertir un mapa de DIV no pierda
 nada: el convertido construye exactamente lo mismo que el original.
 
-Bloques previstos para fases siguientes: `MATS` (materiales) y `OBJS` (objetos del motor). Los sectores móviles
-no necesitaron bloque propio: van en `SECT`.
+Bloque previsto para fases siguientes: `MATS` (materiales). Los objetos del motor van en `OBJS` (fase 6). Los
+sectores móviles no necesitaron bloque propio: van en `SECT`.
 
 **Lectura segura:** un archivo cortado, con listas que dicen tener más de lo que caben o con números no finitos se
 rechaza sin colgarse ni salirse de la memoria (probado con miles de archivos dañados bajo AddressSanitizer). El

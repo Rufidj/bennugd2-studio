@@ -45,7 +45,7 @@ namespace planta {
 // ---------------------------------------------------------------------------
 //  Estado
 // ---------------------------------------------------------------------------
-enum Herr { H_SELEC, H_SECTOR, H_BLOQUE, H_PARTIR, H_PINTAR, H_BANDERA, H_ESCALERA, H_HUECO, H_ASCENSOR, H_NUM };
+enum Herr { H_SELEC, H_SECTOR, H_BLOQUE, H_PARTIR, H_PINTAR, H_BANDERA, H_ESCALERA, H_HUECO, H_ASCENSOR, H_OBJETO, H_NUM };
 enum Pinta { P_SUELO, P_TECHO, P_PARED, P_LOSA };
 
 struct Estado {
@@ -61,6 +61,9 @@ struct Estado {
     int sel_sector = -1, sel_pared = -1, sel_bandera = -1;
     int arrastra_v = -1;              // vertice que se esta arrastrando
     int arrastra_b = -1;              // bandera que se esta arrastrando
+    int sel_objeto = -1, arrastra_o = -1;   // objeto elegido / que se arrastra
+    G3DWldObject obj_nuevo = { G3D_WLD_OBJ_LIGHT, 0, 0, 2.0f };   // lo que pone la herramienta Objeto (una luz cerca del techo)
+    std::vector<std::string> modelos; // modelos junto al mapa (para elegir)
     double arr_x = 0, arr_z = 0;      // donde va el arrastre
     bool uniendo = false;             // "Unir con..." espera el clic en el otro sector
     std::vector<double> trazo;        // puntos del sector que se esta dibujando (x, z)
@@ -156,7 +159,7 @@ static void poner_foto(const std::vector<unsigned char>& v) {
     g3d_wldmap_free(S.map);
     S.map = m;
     ajustar_vectores();
-    S.sel_sector = S.sel_pared = S.sel_bandera = -1;
+    S.sel_sector = S.sel_pared = S.sel_bandera = S.sel_objeto = -1;
     S.geo_sucia = true; S.cambiado = true;
 }
 static void apuntar() {                // antes de cada cambio
@@ -256,6 +259,7 @@ static bool cargar_fpg(const std::string& ruta) {
 //  Reconstruir: planta por capa, 3D y problemas
 // ---------------------------------------------------------------------------
 static void quitar_3d() {
+    g3d_wld_objects_clear();
     if (S.ent >= 0) { g3d_entity_impl_destroy_tree(S.ent, 1); S.ent = -1; }
     if (S.modelo) { g3d_model_free(S.modelo); S.modelo = nullptr; }
 }
@@ -300,6 +304,7 @@ static void reconstruir(bool con_3d) {
         if (S.modelo) {
             g3d_scene_set_active(S.escena);
             S.ent = g3d_model_spawn(S.escena, S.modelo, 0, 0, 0, 0.0f, 0.0f);
+            g3d_wld_objects_spawn(S.escena);                  // sus modelos, luces, fuegos y humo
             if (S.host) g3d_scene_set_active(S.host->scene_main);
         }
     }
@@ -320,7 +325,7 @@ static void tras_cargar() {
     S.deshacer.clear(); S.rehacer.clear();
     S.visible.clear(); S.bloqueada.clear();
     ajustar_vectores();
-    S.cur = 0; S.sel_sector = S.sel_pared = S.sel_bandera = -1; S.trazo.clear();
+    S.cur = 0; S.sel_sector = S.sel_pared = S.sel_bandera = S.sel_objeto = -1; S.trazo.clear();
     S.geo_sucia = true; S.cambiado = false; S.encuadrar = true;
 }
 
@@ -580,7 +585,80 @@ static void op_quitar_bandera(int b) {
     apuntar();
     memmove(&l->flag[b], &l->flag[b + 1], (size_t)(l->nflag - b - 1) * sizeof(G3DWldFlag));
     l->nflag--;
-    hecho(); S.sel_bandera = -1;
+    hecho(); S.sel_bandera = S.sel_objeto = -1;
+}
+
+// ---- objetos: modelos, luces, fuego, humo, zonas ----
+static const char* NOMBRE_OBJ[] = { "?", "Modelo", "Luz", "Fuego", "Humo", "Zona" };
+
+static void op_objeto(double x, double z) {
+    G3DWldLayer* l = capa();
+    if (!l || capa_bloqueada()) return;
+    apuntar();
+    G3DWldObject o = S.obj_nuevo; o.x = x; o.z = z;
+    S.sel_objeto = g3d_wldmap_add_object(l, &o);
+    hecho();
+}
+
+static void op_quitar_objeto(int i) {
+    G3DWldLayer* l = capa();
+    if (!l || capa_bloqueada() || i < 0 || i >= l->nobj) return;
+    apuntar();
+    g3d_wldmap_remove_object(l, i);
+    hecho(); S.sel_objeto = -1;
+}
+
+/* los modelos que hay junto al mapa, con su ruta relativa a el */
+static void buscar_modelos() {
+    S.modelos.clear();
+    std::error_code ec;
+    fs::path d = dir_del_mapa();
+    int n = 0;
+    for (auto it = fs::recursive_directory_iterator(d, fs::directory_options::skip_permission_denied, ec);
+         !ec && it != fs::recursive_directory_iterator() && n < 2000; it.increment(ec), n++) {
+        if (it.depth() > 3) { it.disable_recursion_pending(); continue; }
+        if (!it->is_regular_file(ec)) continue;
+        std::string e = it->path().extension().string();
+        for (auto& c : e) c = (char)tolower((unsigned char)c);
+        if (e == ".glb" || e == ".gltf" || e == ".obj" || e == ".fbx")
+            S.modelos.push_back(fs::relative(it->path(), d, ec).generic_string());
+    }
+    std::sort(S.modelos.begin(), S.modelos.end());
+}
+
+/* un campo de un objeto, por su nombre (las ordenes del guion) */
+static bool obj_campo(G3DWldObject& o, const std::string& c, const std::vector<std::string>& val) {
+    if (val.empty()) return false;
+    float f = (float)atof(val[0].c_str());
+    if (c == "nombre") snprintf(o.name, sizeof o.name, "%s", val[0].c_str());
+    else if (c == "ruta") snprintf(o.path, sizeof o.path, "%s", val[0].c_str());
+    else if (c == "tag") o.tag = (int)f;
+    else if (c == "y") o.y = f;
+    else if (c == "giro") o.yaw = f;
+    else if (c == "cabeceo") o.pitch = f;
+    else if (c == "alabeo") o.roll = f;
+    else if (c == "escala") { o.sx = f; o.sy = o.sz = 0; }
+    else if (c == "ancho") o.sx = f;
+    else if (c == "alto") o.sy = f;
+    else if (c == "fondo") o.sz = f;
+    else if (c == "color" && val.size() >= 3) { o.r = f; o.g = (float)atof(val[1].c_str()); o.b = (float)atof(val[2].c_str()); }
+    else if (c == "p0" || c == "intensidad" || c == "tam") o.p0 = f;
+    else if (c == "p1" || c == "alcance" || c == "cantidad") o.p1 = f;
+    else if (c == "solido") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_SOLID : o.flags & ~G3D_WLD_OBJ_SOLID;
+    else if (c == "sombra") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_SHADOW : o.flags & ~G3D_WLD_OBJ_SHADOW;
+    else if (c == "foco") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_SPOT : o.flags & ~G3D_WLD_OBJ_SPOT;
+    else return false;
+    return true;
+}
+
+static int tipo_objeto(const std::string& t) {
+    if (t == "modelo") return G3D_WLD_OBJ_MODEL;
+    if (t == "luz") return G3D_WLD_OBJ_LIGHT;
+    if (t == "fuego") return G3D_WLD_OBJ_FIRE;
+    if (t == "humo") return G3D_WLD_OBJ_SMOKE;
+    if (t == "zona") return G3D_WLD_OBJ_ZONE;
+    int k = atoi(t.c_str());
+    return k >= 1 && k <= G3D_WLD_OBJ_KINDS ? k : 0;
 }
 
 /* el punto mas alto de una capa: la elevacion de la de encima por defecto */
@@ -622,7 +700,7 @@ static int op_capa_nueva(float elev, bool copiar, const std::string& nombre) {
     S.cur = i;
     ordenar_capas();
     hecho();
-    S.sel_sector = S.sel_pared = S.sel_bandera = -1;
+    S.sel_sector = S.sel_pared = S.sel_bandera = S.sel_objeto = -1;
     S.estado = "Capa nueva";
     return S.cur;
 }
@@ -678,6 +756,7 @@ static std::string guion_jugar(bool bgd3) {
 "    IF (level <= 0) say(\"no puedo abrir \" + argv[1]); exit(); END\n"
 "    g3d_model_spawn(scene, level, 0.0, 0.0, 0.0, 0.0, 0.0);\n"
 "    g3d_collider_add_model(level, 0.0, 0.0, 0.0, 1.0);\n"
+"    g3d_wld_objects(scene);   // sus modelos, luces, fuegos y humo\n"
 "    camera = g3d_camera_create(); g3d_camera_set_active(camera);\n"
 "    g3d_camera_set_fov(camera, 75.0); g3d_camera_set_clip(camera, 0.05, 2000.0);\n"
 "    g3d_sky_set_gradient(0.30, 0.45, 0.75, 0.80, 0.85, 0.95); g3d_sky_enable(1);\n"
@@ -691,7 +770,8 @@ static std::string guion_jugar(bool bgd3) {
 "    px = sx; pz = sz; py = g3d_wld_floor_at(sx, sy, sz);\n"
 "    IF (py < -1000.0) py = sy; END\n"
 "    player = g3d_char_create(px, py + 0.05, pz, 0.30, 1.75);\n"
-"    pista(player, 1280, 720);\n";
+"    pista(player, 1280, 720);\n"
+"    zona(player, 1280, 720);\n";
     if (bgd3) s += "    mouse_set_relative(1);\n";
     s +=
 "    WHILE (NOT key(_ESC))\n"
@@ -845,6 +925,25 @@ BEGIN
         FRAME;
     END
 END
+// ---- the zone of the map the player is in (G3D_WLD_ZONE_AT): its name at the top ----------------------------
+PROCESS zona(int pl, int sw, int sh)
+PRIVATE int zn; int last; int txt; string nom;
+BEGIN
+    last = -1; txt = 0;
+    LOOP
+        zn = g3d_wld_zone_at(g3d_char_x(pl), g3d_char_y(pl), g3d_char_z(pl));
+        IF (zn != last)
+            IF (txt) write_delete(txt); txt = 0; END
+            IF (zn >= 0)
+                nom = g3d_wld_object_name(zn);
+                IF (nom == "") nom = "zona " + itoa(g3d_wld_object_tag(zn)); END
+                txt = write(0, sw / 2, 24, 4, "- " + nom + " -");
+            END
+            last = zn;
+        END
+        FRAME;
+    END
+END
 )BGD";
     return s;
 }
@@ -981,6 +1080,23 @@ static void guion_paso() {
     }
     else if (o == "pintar" && v.size() >= 4) { S.pinta_que = (int)v[0]; S.pinta_cod = (int)v[1]; op_pintar(v[2], v[3], 0.1f); }
     else if (o == "bandera" && v.size() >= 3) op_bandera((int)v[0], v[1], v[2]);
+    else if (o == "objeto" && pal.size() >= 3) {           // tipo x z [campo valor...]: modelo luz fuego humo zona
+        int k = tipo_objeto(pal[0]);
+        if (!k) log("[guion] objeto: tipo desconocido " + pal[0]);
+        else {
+            G3DWldObject ob = {}; ob.kind = k;
+            if (k == G3D_WLD_OBJ_LIGHT) ob.y = 2.0f;
+            for (size_t i = 3; i + 1 < pal.size(); ) {
+                size_t n = pal[i] == "color" ? 3 : 1;
+                std::vector<std::string> val(pal.begin() + (long)i + 1, pal.begin() + (long)std::min(pal.size(), i + 1 + n));
+                if (!obj_campo(ob, pal[i], val)) log("[guion] objeto: no se que es " + pal[i]);
+                i += 1 + n;
+            }
+            G3DWldObject keep = S.obj_nuevo; S.obj_nuevo = ob;
+            op_objeto(atof(pal[1].c_str()), atof(pal[2].c_str()));
+            S.obj_nuevo = keep;
+        }
+    }
     else if (o == "mapa" && v.size() >= 2 && S.map) {      // cielo metros_por_pixel [titulo]
         apuntar(); S.map->sky = (int)v[0]; S.map->texel = (float)v[1];
         if (pal.size() >= 3) snprintf(S.map->title, sizeof S.map->title, "%s", pal[2].c_str());
@@ -1097,6 +1213,8 @@ void rail() {
         "G3D_WLD_LIFT_CALL(etiqueta, planta) lo manda a una planta (botonera)");
     btn(ICON_FA_PAINTBRUSH, H_PINTAR, "Pintar", "Clic en un sector o en una pared con el grafico elegido en Texturas");
     btn(ICON_FA_FLAG, H_BANDERA, "Bandera", "Puntos con numero para el juego (salida, enemigos...). G3D_WLD_FLAG_X/Y/Z");
+    btn(ICON_FA_CHAIR, H_OBJETO, "Objeto", "Clic: pone un objeto del tipo elegido en Propiedades: un modelo (.glb, .obj, .fbx junto al mapa),\n"
+        "una luz, un fuego, humo o una zona invisible.\nEn el juego, G3D_WLD_OBJECTS(escena) los pone y G3D_WLD_ZONE_AT dice en que zona se esta");
 }
 
 // ---------------------------------------------------------------------------
@@ -1211,6 +1329,31 @@ static void lienzo() {
             char t[16]; snprintf(t, sizeof t, "%d", l->flag[k].number);
             dl->AddText(ImVec2(p.x + 7, p.y - 8), IM_COL32(255, 255, 255, 255), t);
         }
+        for (int k = 0; k < l->nobj; k++) {
+            const G3DWldObject& o = l->obj[k];
+            bool sel = k == S.sel_objeto;
+            double a = o.yaw * (3.14159265358979 / 180.0), c = std::cos(a), sn = std::sin(a);
+            ImVec2 p = a_pant(o.x, o.z);
+            static const ImU32 col[] = { IM_COL32(200, 200, 200, 255), IM_COL32(110, 170, 255, 255), IM_COL32(255, 230, 90, 255),
+                                         IM_COL32(255, 130, 40, 255), IM_COL32(170, 170, 170, 255), IM_COL32(200, 120, 255, 255) };
+            ImU32 cl = sel ? IM_COL32(255, 180, 60, 255) : col[o.kind >= 1 && o.kind <= G3D_WLD_OBJ_KINDS ? o.kind : 0];
+            if (o.kind == G3D_WLD_OBJ_ZONE) {                // su caja, girada
+                double hx = (o.sx > 0 ? o.sx : 2.0) * 0.5, hz = (o.sz > 0 ? o.sz : 2.0) * 0.5;
+                ImVec2 q[4];
+                for (int i = 0; i < 4; i++) {
+                    double lx = (i == 1 || i == 2) ? hx : -hx, lz = i >= 2 ? hz : -hz;
+                    q[i] = a_pant(o.x + lx * c + lz * sn, o.z - lx * sn + lz * c);
+                }
+                dl->AddQuadFilled(q[0], q[1], q[2], q[3], (cl & 0x00FFFFFF) | 0x30000000);
+                dl->AddQuad(q[0], q[1], q[2], q[3], cl, sel ? 2.5f : 1.5f);
+            }
+            if (o.kind == G3D_WLD_OBJ_MODEL || (o.kind == G3D_WLD_OBJ_LIGHT && (o.flags & G3D_WLD_OBJ_SPOT)))   // hacia donde mira
+                dl->AddLine(p, a_pant(o.x + 0.6 * sn, o.z + 0.6 * c), cl, 2.0f);
+            dl->AddRectFilled(ImVec2(p.x - 5, p.y - 5), ImVec2(p.x + 5, p.y + 5), cl, 2.0f);
+            const char* letra[] = { "?", "M", "L", "F", "H", "Z" };
+            dl->AddText(ImVec2(p.x - 3.5f, p.y - 7), IM_COL32(0, 0, 0, 255), letra[o.kind >= 1 && o.kind <= G3D_WLD_OBJ_KINDS ? o.kind : 0]);
+            if (o.name[0] && S.zoom > 15) dl->AddText(ImVec2(p.x + 7, p.y - 8), IM_COL32(230, 230, 230, 230), o.name);
+        }
     }
 
     // ---- ajustar el raton: vertice (de esta capa o de la de abajo), pared, rejilla ----
@@ -1245,7 +1388,7 @@ static void lienzo() {
     bool dibujando = S.herr == H_SECTOR || S.herr == H_BLOQUE || S.herr == H_HUECO;
     auto cerrar = [&] { if (S.herr == H_HUECO) op_hueco(S.trazo); else op_sector(S.trazo, S.herr == H_BLOQUE); S.trazo.clear(); };
     bool editable = !capa_bloqueada();
-    if (hov && (dibujando || S.herr == H_BANDERA || S.herr == H_ESCALERA || S.herr == H_ASCENSOR || S.arrastra_v >= 0)) {
+    if (hov && (dibujando || S.herr == H_BANDERA || S.herr == H_OBJETO || S.herr == H_ESCALERA || S.herr == H_ASCENSOR || S.arrastra_v >= 0)) {
         ImVec2 p = a_pant(ax, az);
         ImU32 col = ajuste == 1 ? IM_COL32(255, 200, 60, 255) : ajuste == 2 ? IM_COL32(120, 200, 255, 255) :
                     ajuste == 3 ? IM_COL32(255, 120, 200, 255) : IM_COL32(200, 200, 200, 200);
@@ -1354,12 +1497,15 @@ static void lienzo() {
                 if (otro >= 0 && otro != S.sel_sector) op_unir(S.sel_sector, otro);
                 S.uniendo = false;
             } else {
-                S.sel_sector = S.sel_pared = S.sel_bandera = -1;
-                int b = -1;
+                S.sel_sector = S.sel_pared = S.sel_bandera = S.sel_objeto = -1;
+                int b = -1, ob = -1;
                 if (l) for (int k = 0; k < l->nflag; k++)
                     if (std::hypot(l->flag[k].x - mx, l->flag[k].z - mz) < R_V) b = k;
+                if (l) for (int k = 0; k < l->nobj; k++)
+                    if (std::hypot(l->obj[k].x - mx, l->obj[k].z - mz) < R_V) ob = k;
                 int v = l ? g3d_wldedit_find_vertex(l, mx, mz, R_V) : -1;
-                if (b >= 0) { S.sel_bandera = b; if (editable) { S.arrastra_b = b; S.arr_x = mx; S.arr_z = mz; } }
+                if (ob >= 0) { S.sel_objeto = ob; if (editable) { S.arrastra_o = ob; S.arr_x = l->obj[ob].x; S.arr_z = l->obj[ob].z; } }
+                else if (b >= 0) { S.sel_bandera = b; if (editable) { S.arrastra_b = b; S.arr_x = mx; S.arr_z = mz; } }
                 else if (v >= 0 && editable) { S.arrastra_v = v; S.arr_x = l->vert[v].x; S.arr_z = l->vert[v].z; }
                 else {
                     int w = l ? g3d_wldedit_find_wall(l, mx, mz, R_P, nullptr, nullptr) : -1;
@@ -1404,14 +1550,28 @@ static void lienzo() {
                 }
             }
         }
+        if (S.arrastra_o >= 0 && l) {
+            if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) { S.arr_x = ax; S.arr_z = az; }
+                dl->AddRect(ImVec2(a_pant(S.arr_x, S.arr_z).x - 7, a_pant(S.arr_x, S.arr_z).y - 7),
+                            ImVec2(a_pant(S.arr_x, S.arr_z).x + 7, a_pant(S.arr_x, S.arr_z).y + 7), IM_COL32(255, 180, 60, 255), 2.0f, 0, 2.0f);
+            } else {
+                int b = S.arrastra_o; S.arrastra_o = -1;
+                if (b < l->nobj && (std::fabs(S.arr_x - l->obj[b].x) > 1e-9 || std::fabs(S.arr_z - l->obj[b].z) > 1e-9)) {
+                    apuntar(); l->obj[b].x = S.arr_x; l->obj[b].z = S.arr_z; hecho();
+                }
+            }
+        }
         if (!S.texto_activo && ImGui::IsKeyPressed(ImGuiKey_Delete) && hov) {
-            if (S.sel_bandera >= 0) op_quitar_bandera(S.sel_bandera);
+            if (S.sel_objeto >= 0) op_quitar_objeto(S.sel_objeto);
+            else if (S.sel_bandera >= 0) op_quitar_bandera(S.sel_bandera);
             else if (S.sel_sector >= 0) op_borrar_sector(S.sel_sector);
         }
     }
     else if (S.herr == H_PARTIR && clic && editable) op_partir(mx, mz, R_P * 1.5f);
     else if (S.herr == H_PINTAR && clic && editable) op_pintar(mx, mz, R_P);
     else if (S.herr == H_BANDERA && clic && editable) op_bandera(siguiente_bandera(), ax, az);
+    else if (S.herr == H_OBJETO && clic && editable) { op_objeto(ax, az); }
 
     // ---- lo que hay bajo el raton ----
     if (hov && l) {
@@ -1543,7 +1703,7 @@ static void panel_capas() {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bloqueada: no se puede cambiar");
         ImGui::SameLine();
         char et[80]; snprintf(et, sizeof et, "%s%s  (%.2f m)", b ? ICON_FA_LOCK " " : "", S.map->layer[i].name, S.map->layer[i].elevation);
-        if (ImGui::Selectable(et, S.cur == i)) { S.cur = i; S.sel_sector = S.sel_pared = S.sel_bandera = -1; S.trazo.clear(); }
+        if (ImGui::Selectable(et, S.cur == i)) { S.cur = i; S.sel_sector = S.sel_pared = S.sel_bandera = S.sel_objeto = -1; S.trazo.clear(); }
         ImGui::PopID();
     }
     ImGui::Separator();
@@ -1562,6 +1722,75 @@ static void panel_capas() {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Papel cebolla: para alinear las paredes de esta planta con las de abajo\n(los vertices de abajo atraen el raton)");
     ImGui::Checkbox("Ver todas", &S.todas);
     ImGui::End();
+}
+
+/* los campos de un objeto; plantilla: el de la herramienta Objeto (sin pasos de deshacer) */
+static void editar_objeto(G3DWldObject& o, bool plantilla) {
+    auto ed = [&](auto fn) { return plantilla ? fn() : campo(fn); };
+    int k = o.kind - 1;
+    if (ed([&] { return ImGui::Combo("Tipo", &k, "Modelo\0Luz\0Fuego\0Humo\0Zona\0"); })) {
+        o.kind = k + 1;
+        if (plantilla) o.y = o.kind == G3D_WLD_OBJ_LIGHT ? 2.0f : 0.0f;   // una luz, cerca del techo; lo demas, en el suelo
+    }
+    if (o.kind == G3D_WLD_OBJ_MODEL) {
+        ed([&] { return ImGui::InputText("Archivo", o.path, sizeof o.path); });
+        if (ImGui::BeginCombo("##modelos", "Elegir un modelo junto al mapa...")) {
+            if (ImGui::IsWindowAppearing()) buscar_modelos();
+            if (S.modelos.empty()) ImGui::TextDisabled("(no hay .glb .gltf .obj .fbx en la carpeta del mapa)");
+            for (auto& m : S.modelos)
+                if (ImGui::Selectable(m.c_str(), m == o.path)) {
+                    if (!plantilla) apuntar();
+                    snprintf(o.path, sizeof o.path, "%s", m.c_str());
+                    if (!plantilla) hecho();
+                }
+            ImGui::EndCombo();
+        }
+    }
+    if (!plantilla) {
+        float x = (float)o.x, z = (float)o.z;
+        if (ed([&] { return ImGui::DragFloat("x##o", &x, 0.05f); })) o.x = x;
+        if (ed([&] { return ImGui::DragFloat("z##o", &z, 0.05f); })) o.z = z;
+    }
+    ed([&] { return ImGui::DragFloat("Altura", &o.y, 0.05f, -50, 50, "%.2f m sobre el suelo"); });
+    if (o.kind == G3D_WLD_OBJ_MODEL || o.kind == G3D_WLD_OBJ_ZONE || (o.kind == G3D_WLD_OBJ_LIGHT && (o.flags & G3D_WLD_OBJ_SPOT)))
+        ed([&] { return ImGui::DragFloat("Giro", &o.yaw, 1.0f, -360, 360, "%.0f grados"); });
+    if (o.kind == G3D_WLD_OBJ_MODEL || (o.kind == G3D_WLD_OBJ_LIGHT && (o.flags & G3D_WLD_OBJ_SPOT)))
+        ed([&] { return ImGui::DragFloat("Cabeceo", &o.pitch, 1.0f, -90, 90, "%.0f grados"); });
+    if (o.kind == G3D_WLD_OBJ_MODEL) {
+        ed([&] { return ImGui::DragFloat("Alabeo", &o.roll, 1.0f, -180, 180, "%.0f grados"); });
+        ed([&] { return ImGui::DragFloat("Escala", &o.sx, 0.01f, 0, 100, o.sx > 0 ? "%.2f" : "1 (0)"); });
+        ed([&] { return ImGui::DragFloat("Escala y", &o.sy, 0.01f, 0, 100, o.sy > 0 ? "%.2f" : "la de arriba"); });
+        ed([&] { return ImGui::DragFloat("Escala z", &o.sz, 0.01f, 0, 100, o.sz > 0 ? "%.2f" : "la de arriba"); });
+        bool sol = (o.flags & G3D_WLD_OBJ_SOLID) != 0;
+        if (ImGui::Checkbox("Solido (no se atraviesa)", &sol)) { if (!plantilla) apuntar(); o.flags ^= G3D_WLD_OBJ_SOLID; if (!plantilla) hecho(); }
+    }
+    if (o.kind == G3D_WLD_OBJ_ZONE) {
+        ed([&] { return ImGui::DragFloat("Ancho", &o.sx, 0.05f, 0, 500, o.sx > 0 ? "%.2f m" : "2 m"); });
+        ed([&] { return ImGui::DragFloat("Alto", &o.sy, 0.05f, 0, 500, o.sy > 0 ? "%.2f m" : "2 m"); });
+        ed([&] { return ImGui::DragFloat("Fondo", &o.sz, 0.05f, 0, 500, o.sz > 0 ? "%.2f m" : "2 m"); });
+    }
+    if (o.kind == G3D_WLD_OBJ_LIGHT) {
+        ed([&] { return ImGui::DragFloat("Intensidad", &o.p0, 0.05f, 0, 100, o.p0 > 0 ? "%.2f" : "1"); });
+        ed([&] { return ImGui::DragFloat("Alcance", &o.p1, 0.1f, 0, 500, o.p1 > 0 ? "%.1f m" : "8 m"); });
+        bool foco = (o.flags & G3D_WLD_OBJ_SPOT) != 0, som = (o.flags & G3D_WLD_OBJ_SHADOW) != 0;
+        if (ImGui::Checkbox("Foco (un cono)", &foco)) { if (!plantilla) apuntar(); o.flags ^= G3D_WLD_OBJ_SPOT; if (!plantilla) hecho(); }
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Sombras", &som)) { if (!plantilla) apuntar(); o.flags ^= G3D_WLD_OBJ_SHADOW; if (!plantilla) hecho(); }
+    }
+    if (o.kind == G3D_WLD_OBJ_FIRE || o.kind == G3D_WLD_OBJ_SMOKE)
+        ed([&] { return ImGui::DragFloat("Tamano", &o.p0, 0.02f, 0, 20, o.p0 > 0 ? "%.2f" : "1"); });
+    if (o.kind == G3D_WLD_OBJ_SMOKE)
+        ed([&] { return ImGui::DragFloat("Cantidad", &o.p1, 0.01f, 0, 1, o.p1 > 0 ? "%.2f" : "1"); });
+    if (o.kind == G3D_WLD_OBJ_MODEL || o.kind == G3D_WLD_OBJ_LIGHT || o.kind == G3D_WLD_OBJ_SMOKE) {
+        float c[3] = { o.r, o.g, o.b };
+        if (ed([&] { return ImGui::ColorEdit3(o.kind == G3D_WLD_OBJ_MODEL ? "Tinte" : "Color", c); })) { o.r = c[0]; o.g = c[1]; o.b = c[2]; }
+        ImGui::SameLine(); ImGui::TextDisabled("(negro = el de siempre)");
+    }
+    if (!plantilla) {
+        ed([&] { return ImGui::InputText("Nombre##o", o.name, sizeof o.name); });
+        ed([&] { return ImGui::InputInt("Etiqueta##o", &o.tag); });
+        ImGui::TextDisabled("Para el juego: G3D_WLD_OBJECT_FIND(nombre), _TAG(i)");
+    }
 }
 
 static void panel_propiedades() {
@@ -1647,6 +1876,11 @@ static void panel_propiedades() {
         if (ImGui::Checkbox("Panel (cristal, reja)", &panel)) { apuntar(); w.flags ^= G3D_WLD_WALL_PANE; hecho(); }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Entre dos sectores abiertos: el grafico Central tapa el hueco de suelo a techo.\n"
                                                       "Con una textura de cristal del mapa (panel Texturas) se ve a traves.");
+    } else if (S.sel_objeto >= 0 && S.sel_objeto < l->nobj) {
+        G3DWldObject& o = l->obj[S.sel_objeto];
+        ImGui::SeparatorText(NOMBRE_OBJ[o.kind >= 1 && o.kind <= G3D_WLD_OBJ_KINDS ? o.kind : 0]);
+        editar_objeto(o, false);
+        if (ImGui::Button(ICON_FA_TRASH " Quitar##o")) op_quitar_objeto(S.sel_objeto);
     } else if (S.sel_bandera >= 0 && S.sel_bandera < l->nflag) {
         G3DWldFlag& f = l->flag[S.sel_bandera];
         ImGui::SeparatorText("Bandera");
@@ -1656,10 +1890,14 @@ static void panel_propiedades() {
         if (campo([&] { return ImGui::DragFloat("z", &z, 0.05f); })) f.z = z;
         if (ImGui::Button(ICON_FA_TRASH " Quitar")) op_quitar_bandera(S.sel_bandera);
     } else {
-        ImGui::TextDisabled("Elige un sector, una pared o una bandera\ncon la herramienta Seleccionar");
+        ImGui::TextDisabled("Elige un sector, una pared, una bandera o un objeto\ncon la herramienta Seleccionar");
     }
     ImGui::EndDisabled();
 
+    if (S.herr == H_OBJETO) {
+        ImGui::SeparatorText("El objeto que se pone");
+        editar_objeto(S.obj_nuevo, true);
+    }
     ImGui::SeparatorText("Lo que se dibuja nuevo");
     ImGui::DragFloat("Suelo##n", &S.nuevo.floor_h, 0.05f, -100, 100, "%.2f m");
     ImGui::DragFloat("Techo##n", &S.nuevo.ceil_h, 0.05f, -100, 100, "%.2f m");

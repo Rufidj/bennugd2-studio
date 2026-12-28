@@ -45,7 +45,7 @@ namespace planta {
 // ---------------------------------------------------------------------------
 //  Estado
 // ---------------------------------------------------------------------------
-enum Herr { H_SELEC, H_SECTOR, H_BLOQUE, H_PARTIR, H_PINTAR, H_BANDERA, H_ESCALERA, H_HUECO, H_NUM };
+enum Herr { H_SELEC, H_SECTOR, H_BLOQUE, H_PARTIR, H_PINTAR, H_BANDERA, H_ESCALERA, H_HUECO, H_ASCENSOR, H_NUM };
 enum Pinta { P_SUELO, P_TECHO, P_PARED, P_LOSA };
 
 struct Estado {
@@ -66,6 +66,8 @@ struct Estado {
     std::vector<double> trazo;        // puntos del sector que se esta dibujando (x, z)
     int  esc_dir = G3D_WLDEDIT_UP_PZ; // hacia donde sube la escalera nueva
     bool rect = false; double rx0 = 0, rz0 = 0;   // el rectangulo de la escalera que se arrastra
+    int  asc_lado = 0;                // lado de la puerta del ascensor nuevo (0: -z 1: +z 2: -x 3: +x)
+    int  asc_tex[4] = { 0, 0, 0, 0 }; // graficos del ascensor: suelo y techo de la cabina, paredes, puertas (0: el de las paredes)
 
     // vista
     float zoom = 40.0f;               // pixeles por metro
@@ -390,7 +392,7 @@ static const char* texto_error(int e) {
         case G3D_WLDEDIT_TOO_SMALL:  return "hace falta un poligono de al menos tres puntos y con area";
         case G3D_WLDEDIT_SELF_CROSS: return "el contorno se cruza consigo mismo";
         case G3D_WLDEDIT_CROSSES:    return "las paredes se cruzarian con otras";
-        case G3D_WLDEDIT_NO_LAYER:   return "hace falta una capa encima (escalera) o debajo (hueco)";
+        case G3D_WLDEDIT_NO_LAYER:   return "hace falta una capa encima (escalera, ascensor) o debajo (hueco)";
         default:                     return "no se puede";
     }
 }
@@ -434,6 +436,49 @@ static int op_escalera(double x0, double z0, double x1, double z1, int dir) {
     hecho(); S.sel_sector = S.sel_pared = -1;
     log("[Planta] escalera de " + std::to_string(r) + " peldanos");
     return r;
+}
+
+/* el grafico de una puerta: las caras que tapan el hueco, las paredes entre ella y sus vecinos abiertos (su parte de
+   arriba es lo que baja al cerrar). Devuelve el que tienen ahora (0 si no hay ninguna) */
+static int grafico_puerta(G3DWldLayer* l, int sec, int code) {
+    int ahora = 0;
+    for (int i = 0; l && i < l->nwall; i++) {
+        G3DWldWall& w = l->wall[i];
+        if (w.front != sec && w.back != sec) continue;
+        int o = w.front == sec ? w.back : w.front;
+        if (o < 0 || o >= l->nsector || l->sector[o].ceil_h <= l->sector[o].floor_h) continue;
+        if (!ahora) ahora = w.top;
+        if (code) w.top = code;
+    }
+    return ahora;
+}
+
+/* una etiqueta que no use ningun sector ni pared del mapa */
+static int etiqueta_libre() {
+    int t = 0;
+    for (int i = 0; S.map && i < S.map->nlayer; i++) {
+        const G3DWldLayer& l = S.map->layer[i];
+        for (int k = 0; k < l.nsector; k++) t = std::max(t, l.sector[k].tag);
+        for (int k = 0; k < l.nwall; k++) t = std::max(t, l.wall[k].tag);
+    }
+    return t + 1;
+}
+
+/* un ascensor cerrado en el rectangulo: hueco con paredes, puerta en cada planta y la cabina abajo, hasta la capa `arriba` (-1: la ultima) */
+static int op_ascensor(double x0, double z0, double x1, double z1, int lado, int tag, int arriba) {
+    if (!S.map || capa_bloqueada()) return -1;
+    G3DWldWall w{}; w.top = w.mid = w.bot = S.tex_pared;
+    if (tag <= 0) tag = etiqueta_libre();
+    apuntar();
+    int r = g3d_wldedit_lift(S.map, S.cur, arriba, x0, z0, x1, z1, lado, tag, S.asc_tex, &w);
+    if (r < 0) {
+        S.deshacer.pop_back();
+        log(std::string("[Planta] ") + (r == G3D_WLDEDIT_TOO_SMALL ? "la cabina necesita al menos 1,1 x 1 m (las paredes van por fuera)" : texto_error(r)));
+        return r;
+    }
+    hecho(); S.sel_sector = S.sel_pared = -1;
+    log("[Planta] ascensor con etiqueta " + std::to_string(tag) + " (E en el juego: llamar / subir)");
+    return tag;
 }
 
 /* un hueco en el suelo de esta capa (y el techo de la de abajo se abre) */
@@ -619,10 +664,10 @@ static void op_encuadrar() {
 static std::string guion_jugar(bool bgd3) {
     std::string s =
 "// jugar.prg - lo genera el editor (modo Planta) para probar el mapa. Se puede borrar.\n"
-"// W A S D / flechas: andar y girar.  SHIFT: correr.  ESPACIO: saltar.  F: volar.  TAB: siguiente bandera.  ESC: salir.\n"
+"// W A S D / flechas: andar y girar.  SHIFT: correr.  ESPACIO: saltar.  F: volar.  TAB: siguiente bandera.  E: usar puerta/ascensor (dentro, 0-9: planta).  ESC: salir.\n"
 "import \"libmod_gfx\";\nimport \"libmod_input\";\nimport \"libmod_misc\";\nimport \"libmod_3d\";\n\n"
 "PROCESS main()\nPRIVATE\n"
-"    int scene; int camera; int sun; int fpg; int level; int player; int sky; int i; int fly; int f_was; int tab_was; int cur_flag; int mdx; int mdy;\n"
+"    int scene; int camera; int sun; int fpg; int level; int player; int sky; int i; int fly; int f_was; int tab_was; int e_was; int cur_flag; int mdx; int mdy; int lift; int panel;\n"
 "    float yaw; float pitch; float px; float py; float pz; float vx; float vz; float walk; float fwd; float side; float sx; float sy; float sz;\n"
 "END\nBEGIN\n"
 "    set_mode(1280, 720, MODE_WINDOW);\n    set_fps(60, 0);\n"
@@ -645,7 +690,8 @@ static std::string guion_jugar(bool bgd3) {
 "    sx = atof(argv[3]); sy = atof(argv[4]); sz = atof(argv[5]); yaw = atof(argv[6]);\n"
 "    px = sx; pz = sz; py = g3d_wld_floor_at(sx, sy, sz);\n"
 "    IF (py < -1000.0) py = sy; END\n"
-"    player = g3d_char_create(px, py + 0.05, pz, 0.30, 1.75);\n";
+"    player = g3d_char_create(px, py + 0.05, pz, 0.30, 1.75);\n"
+"    pista(player, 1280, 720);\n";
     if (bgd3) s += "    mouse_set_relative(1);\n";
     s +=
 "    WHILE (NOT key(_ESC))\n"
@@ -672,6 +718,9 @@ static std::string guion_jugar(bool bgd3) {
 "            ELSE px = g3d_wld_flag_x(cur_flag); py = g3d_wld_flag_y(cur_flag); pz = g3d_wld_flag_z(cur_flag);\n"
 "                 g3d_char_set_position(player, px, py + 0.05, pz); END\n"
 "        END\n        tab_was = key(_TAB);\n"
+"        IF (key(_E) AND NOT e_was) g3d_wld_use(px, py, pz, 1.5); END\n        e_was = key(_E);\n"
+"        lift = g3d_wld_lift_at(px, py, pz);\n"
+"        IF (lift >= 0 AND NOT exists(panel)) panel = botonera(lift, player, 1280, 720); END\n"
 "        IF (fly)\n"
 "            px += vx / 60.0; pz += vz / 60.0;\n"
 "            IF (key(_SPACE)) py += 0.1; END\n            IF (key(_C)) py -= 0.1; END\n"
@@ -688,7 +737,115 @@ static std::string guion_jugar(bool bgd3) {
 "        FRAME;\n"
 "    END\n"
 "    exit();\n"
-"END\n";
+"END\n\n"
+R"BGD(// ---- the panel of a lift and the hints ---------------------------------------------------------------------
+
+// a piece of the panel on the screen
+PROCESS pieza(graph, x, y, z, size)
+BEGIN
+    LOOP FRAME; END
+END
+
+// a round button: a metal ring and its face (lit: amber)
+FUNCTION boton_grafico(int lit)
+PRIVATE int g;
+BEGIN
+    g = map_new(56, 56);
+    drawing_map(0, g);
+    drawing_color(rgb(175, 178, 185)); draw_circle_filled(28, 28, 27);
+    IF (lit) drawing_color(rgb(255, 176, 40)); ELSE drawing_color(rgb(45, 47, 52)); END
+    draw_circle_filled(28, 28, 21);
+    drawing_map(0, 0);
+    return g;
+END
+
+// the panel of the lift with tag `tag`, while the character `pl` is inside: a display with its floor and where it
+// goes, a button per floor (0 at the bottom), lit while called. Keys 0-9 press them.
+PROCESS botonera(int tag, int pl, int sw, int sh)
+PRIVATE
+    int n; int i; int k; float u; int cx; int cy; int top; int calls; int fl; int dr; int last_fl; int last_dr;
+    int g_on; int g_off; int g_plate; int g_disp; int g_num; int g_arrow; int g_hint;
+    int p_num; int p_arrow; int btn[9]; int lbl_g[9]; int k_was[9]; int teclas[9];
+    int mine[29]; int nmine;                 // its pieces on the screen: only these go when it goes
+END
+BEGIN
+    teclas[0] = _0; teclas[1] = _1; teclas[2] = _2; teclas[3] = _3; teclas[4] = _4;
+    teclas[5] = _5; teclas[6] = _6; teclas[7] = _7; teclas[8] = _8; teclas[9] = _9;
+    n = g3d_wld_lift_stops(tag); IF (n > 10) n = 10; END
+    u = sh / 720.0;
+    cx = sw - 90 * u; cy = sh / 2;
+    top = cy - (130 + n * 62) * u / 2;
+    g_on = boton_grafico(1); g_off = boton_grafico(0);
+    g_plate = map_new(120, 130 + n * 62); map_clear(0, g_plate, rgb(92, 95, 102));
+    g_disp = map_new(96, 56); map_clear(0, g_disp, rgb(12, 12, 14));
+    g_hint = write_in_map(0, "0-9", 4);
+    mine[nmine++] = pieza(g_plate, cx, cy, -100, 100 * u);
+    mine[nmine++] = pieza(g_disp, cx, top + 40 * u, -101, 100 * u);
+    p_num = pieza(0, cx - 12 * u, top + 40 * u, -102, 400 * u); mine[nmine++] = p_num;
+    p_arrow = pieza(0, cx + 26 * u, top + 40 * u, -102, 300 * u); mine[nmine++] = p_arrow;
+    mine[nmine++] = pieza(g_hint, cx, top + (100 + n * 62) * u, -102, 200 * u);
+    FOR (i = 0; i < n; i++)
+        k = top + (100 + (n - 1 - i) * 62) * u - 4 * u;
+        btn[i] = pieza(g_off, cx, k, -101, 100 * u); mine[nmine++] = btn[i];
+        lbl_g[i] = write_in_map(0, "" + i, 4);
+        mine[nmine++] = pieza(lbl_g[i], cx, k, -102, 300 * u);
+    END
+    last_fl = -1; last_dr = 99;
+    WHILE (g3d_wld_lift_at(g3d_char_x(pl), g3d_char_y(pl), g3d_char_z(pl)) == tag)
+        calls = g3d_wld_lift_calls(tag);
+        FOR (i = 0; i < n; i++)
+            IF (calls & (1 << i)) btn[i].graph = g_on; ELSE btn[i].graph = g_off; END
+        END
+        FOR (i = 0; i < 10; i++)
+            k = key(teclas[i]);
+            IF (k AND NOT k_was[i] AND i < n) g3d_wld_lift_call(tag, i); END
+            k_was[i] = k;
+        END
+        fl = g3d_wld_lift_floor(tag); dr = g3d_wld_lift_dir(tag);
+        IF (fl != last_fl)
+            IF (g_num) map_del(0, g_num); END
+            g_num = write_in_map(0, "" + fl, 4); p_num.graph = g_num; last_fl = fl;
+        END
+        IF (dr != last_dr)
+            IF (g_arrow) map_del(0, g_arrow); g_arrow = 0; END
+            IF (dr > 0) g_arrow = write_in_map(0, "^", 4); END
+            IF (dr < 0) g_arrow = write_in_map(0, "v", 4); END
+            p_arrow.graph = g_arrow; last_dr = dr;
+        END
+        FRAME;
+    END
+    FOR (i = 0; i < nmine; i++) signal(mine[i], s_kill); END
+    map_del(0, g_on); map_del(0, g_off); map_del(0, g_plate); map_del(0, g_disp); map_del(0, g_hint);
+    IF (g_num) map_del(0, g_num); END
+    IF (g_arrow) map_del(0, g_arrow); END
+    FOR (i = 0; i < n; i++) map_del(0, lbl_g[i]); END
+END
+
+// what E would do there, at the bottom of the screen
+PROCESS pista(int pl, int sw, int sh)
+PRIVATE int kind; int last; int g[5]; int back; int fondo; float u;
+BEGIN
+    u = sh / 720.0;
+    g[0] = write_in_map(0, "E: abrir la puerta", 4);
+    g[1] = write_in_map(0, "E: cerrar la puerta", 4);
+    g[2] = write_in_map(0, "E: mover la plataforma", 4);
+    g[3] = write_in_map(0, "E: llamar al ascensor", 4);
+    g[4] = write_in_map(0, "E: siguiente planta   0-9: elegir", 4);
+    back = map_new(300, 22); map_clear(0, back, rgb(10, 10, 12));
+    x = sw / 2; y = sh - 60 * u; z = -100; size = 200 * u;
+    fondo = pieza(0, x, y, -99, 100 * u);
+    fondo.alpha = 170;
+    last = -1;
+    LOOP
+        kind = g3d_wld_usable(g3d_char_x(pl), g3d_char_y(pl), g3d_char_z(pl), 1.5);
+        IF (kind != last)
+            IF (kind > 0) graph = g[kind - 1]; fondo.graph = back; ELSE graph = 0; fondo.graph = 0; END
+            last = kind;
+        END
+        FRAME;
+    END
+END
+)BGD";
     return s;
 }
 
@@ -804,6 +961,10 @@ static void guion_paso() {
             else if (pal[2] == "tsuelo") sc.floor_tex = (int)val; else if (pal[2] == "ttecho") sc.ceil_tex = (int)val;
             else if (pal[2] == "losa") sc.slab = val; else if (pal[2] == "tlosa") sc.slab_tex = (int)val;
             else if (pal[2] == "tag") sc.tag = (int)val;
+            else if (pal[2] == "mov") sc.move = (sc.move & ~G3D_WLD_MOVE_KIND) | std::clamp((int)val, 0, G3D_WLD_MOVE_CABIN);
+            else if (pal[2] == "auto") sc.move = val != 0 ? sc.move | G3D_WLD_MOVE_AUTO : sc.move & ~G3D_WLD_MOVE_AUTO;
+            else if (pal[2] == "hasta") sc.move_to = val; else if (pal[2] == "vel") sc.move_speed = val;
+            else if (pal[2] == "espera") sc.move_wait = val;
             hecho();
         } else log("[guion] no hay sector en ese punto");
     }
@@ -823,6 +984,13 @@ static void guion_paso() {
     }
     else if (o == "escalera" && v.size() >= 5) op_escalera(v[0], v[1], v[2], v[3], (int)v[4]);   // x0 z0 x1 z1 dir
     else if (o == "hueco") op_hueco(v);
+    else if (o == "puerta_grafico" && v.size() >= 3) {      // x z codigo
+        G3DWldLayer* l = capa(); int sc = sector_en(S.cur, v[0], v[1]);
+        if (l && sc >= 0) { apuntar(); grafico_puerta(l, sc, (int)v[2]); hecho(); } else log("[guion] no hay sector en ese punto");
+    }
+    else if (o == "asc_graficos" && v.size() >= 4) for (int k = 0; k < 4; k++) S.asc_tex[k] = (int)v[k];   // suelo techo paredes puertas
+    else if (o == "ascensor" && v.size() >= 5)             // x0 z0 x1 z1 lado [etiqueta [capa_arriba]]
+        op_ascensor(v[0], v[1], v[2], v[3], (int)v[4], v.size() > 5 ? (int)v[5] : 0, v.size() > 6 ? (int)v[6] : -1);
     else if (o == "panel" && v.size() >= 3) {              // x z codigo: la pared mas cercana pasa a panel con ese grafico
         G3DWldLayer* l = capa(); double px, pz;
         int k = l ? g3d_wldedit_find_wall(l, v[0], v[1], 0.1, &px, &pz) : -1;
@@ -919,6 +1087,10 @@ void rail() {
     btn(ICON_FA_SQUARE_MINUS, H_HUECO, "Hueco", "Como Sector: quita el suelo de esta capa y abre el techo de la de abajo\n"
                                                 "(patios, dobles alturas, el hueco de un ascensor)");
     grupo("DECORAR");
+    btn(ICON_FA_ELEVATOR, H_ASCENSOR, "Ascensor", "Arrastra el rectangulo de la cabina (al menos 1,1 x 1 m; las paredes, de 20 cm, van por fuera): un ascensor cerrado desde esta capa\n"
+        "hasta la ultima, con su puerta en cada planta y la cabina abajo. R: gira el lado de la puerta.\n"
+        "En el juego, E junto a la puerta lo llama; dentro, E sube o baja a la siguiente planta.\n"
+        "G3D_WLD_LIFT_CALL(etiqueta, planta) lo manda a una planta (botonera)");
     btn(ICON_FA_PAINTBRUSH, H_PINTAR, "Pintar", "Clic en un sector o en una pared con el grafico elegido en Texturas");
     btn(ICON_FA_FLAG, H_BANDERA, "Bandera", "Puntos con numero para el juego (salida, enemigos...). G3D_WLD_FLAG_X/Y/Z");
 }
@@ -1069,7 +1241,7 @@ static void lienzo() {
     bool dibujando = S.herr == H_SECTOR || S.herr == H_BLOQUE || S.herr == H_HUECO;
     auto cerrar = [&] { if (S.herr == H_HUECO) op_hueco(S.trazo); else op_sector(S.trazo, S.herr == H_BLOQUE); S.trazo.clear(); };
     bool editable = !capa_bloqueada();
-    if (hov && (dibujando || S.herr == H_BANDERA || S.herr == H_ESCALERA || S.arrastra_v >= 0)) {
+    if (hov && (dibujando || S.herr == H_BANDERA || S.herr == H_ESCALERA || S.herr == H_ASCENSOR || S.arrastra_v >= 0)) {
         ImVec2 p = a_pant(ax, az);
         ImU32 col = ajuste == 1 ? IM_COL32(255, 200, 60, 255) : ajuste == 2 ? IM_COL32(120, 200, 255, 255) :
                     ajuste == 3 ? IM_COL32(255, 120, 200, 255) : IM_COL32(200, 200, 200, 200);
@@ -1137,6 +1309,36 @@ static void lienzo() {
             if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
                 S.rect = false;
                 if (x1 - x0 > 0.2 && z1 - z0 > 0.2) op_escalera(x0, z0, x1, z1, S.esc_dir);
+            }
+            if (!S.texto_activo && ImGui::IsKeyPressed(ImGuiKey_Escape)) S.rect = false;
+        }
+    }
+    else if (S.herr == H_ASCENSOR && editable) {
+        if (!S.texto_activo && ImGui::IsKeyPressed(ImGuiKey_R)) {      // gira: -z, +x, +z, -x
+            static const int sig[4] = { 3, 2, 0, 1 };
+            S.asc_lado = sig[S.asc_lado & 3];
+        }
+        if (clic) { S.rect = true; S.rx0 = ax; S.rz0 = az; }
+        if (S.rect) {
+            double x0 = std::min(S.rx0, ax), x1 = std::max(S.rx0, ax), z0 = std::min(S.rz0, az), z1 = std::max(S.rz0, az);
+            dl->AddRect(a_pant(x0, z0), a_pant(x1, z1), IM_COL32(120, 200, 255, 255), 0, 0, 2.0f);
+            double cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, d = 0.5;      // la puerta, de 1 m, en el lado elegido
+            ImVec2 a, b;
+            switch (S.asc_lado) {
+                case 0:  a = a_pant(cx - d, z0); b = a_pant(cx + d, z0); break;
+                case 1:  a = a_pant(cx - d, z1); b = a_pant(cx + d, z1); break;
+                case 2:  a = a_pant(x0, cz - d); b = a_pant(x0, cz + d); break;
+                default: a = a_pant(x1, cz - d); b = a_pant(x1, cz + d); break;
+            }
+            dl->AddLine(a, b, IM_COL32(255, 230, 150, 255), 5.0f);
+            int plantas = 0;
+            for (int i = 0; S.map && capa() && i < S.map->nlayer; i++)
+                if (S.map->layer[i].elevation >= capa()->elevation - 1e-3f) plantas++;
+            char t[64]; snprintf(t, sizeof t, "%.2f x %.2f m, %d plantas", x1 - x0, z1 - z0, plantas);
+            dl->AddText(ImVec2(a_pant(x1, z1).x + 6, a_pant(x1, z1).y), IM_COL32(180, 220, 255, 255), t);
+            if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                S.rect = false;
+                if (x1 - x0 > 0.2 && z1 - z0 > 0.2) op_ascensor(x0, z0, x1, z1, S.asc_lado, 0, -1);
             }
             if (!S.texto_activo && ImGui::IsKeyPressed(ImGuiKey_Escape)) S.rect = false;
         }
@@ -1379,7 +1581,36 @@ static void panel_propiedades() {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Grosor del suelo como bloque macizo: se ve desde abajo y por los cantos");
         if (s.slab > 0 && elegir_grafico("Bajo el forjado", &s.slab_tex, true)) { apuntar(); hecho(); }
         campo([&] { return ImGui::InputInt("Etiqueta", &s.tag); });
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Para el codigo del juego: G3D_WLD_TAG_AT");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Para el codigo del juego: G3D_WLD_TAG_AT.\n"
+                                                      "Una cabina y las puertas con su misma etiqueta van juntas");
+        {   const char* tipos[] = { "Quieto", "Puerta", "Plataforma", "Cabina (ascensor cerrado)" };
+            int tipo = std::clamp(s.move & G3D_WLD_MOVE_KIND, 0, 3);
+            if (ImGui::Combo("Movimiento", &tipo, tipos, 4)) { apuntar(); s.move = (s.move & ~G3D_WLD_MOVE_KIND) | tipo; hecho(); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puerta: el techo baja hasta el suelo (cerrada) y sube al abrir.\n"
+                                                          "Plataforma: el suelo sube hasta 'Hasta' y vuelve.\n"
+                                                          "Cabina: suelo, techo y paredes juntos, parando en cada capa hasta 'Hasta'.\n"
+                                                          "En el juego: E (G3D_WLD_USE) o G3D_WLD_MOVER_START(etiqueta)");
+            if (tipo) {
+                if (tipo != G3D_WLD_MOVE_DOOR) {
+                    campo([&] { return ImGui::DragFloat("Hasta (m)", &s.move_to, 0.05f, -100, 500, "%.2f"); });
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Altura a la que llega el suelo, sobre la elevacion de esta capa");
+                }
+                campo([&] { return ImGui::DragFloat("Velocidad (m/s)", &s.move_speed, 0.05f, 0, 50, "%.2f"); });
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: la de siempre (2 m/s)");
+                campo([&] { return ImGui::DragFloat("Espera (s)", &s.move_wait, 0.1f, 0, 600, "%.1f"); });
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tiempo abierta (puerta) o arriba (plataforma) antes de volver sola. 0: hasta que se use otra vez");
+                if (tipo == G3D_WLD_MOVE_DOOR) {
+                    int g = grafico_puerta(l, S.sel_sector, 0);
+                    if (elegir_grafico("Grafico de la puerta", &g, false)) { apuntar(); grafico_puerta(l, S.sel_sector, g); hecho(); }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("La hoja que baja al cerrar, por las dos caras.\nSi es el de la pared, la puerta cerrada no se distingue");
+                }
+                if (tipo != G3D_WLD_MOVE_CABIN) {
+                    bool au = (s.move & G3D_WLD_MOVE_AUTO) != 0;
+                    if (ImGui::Checkbox("Automatica", &au)) { apuntar(); s.move ^= G3D_WLD_MOVE_AUTO; hecho(); }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Se abre al acercarse (puerta) o sube al pisarla (plataforma)");
+                }
+            }
+        }
         if (ImGui::Button(ICON_FA_OBJECT_GROUP " Unir con...")) S.uniendo = true, S.herr = H_SELEC;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Y luego clic en el otro sector: pasan a ser uno");
         ImGui::SameLine();
@@ -1424,6 +1655,16 @@ static void panel_propiedades() {
     ImGui::DragFloat("Bloque desde", &S.bloque_desde, 0.05f, -100, 100, "%.2f m");
     { const char* dirs[] = { "+z (abajo en la planta)", "-z (arriba)", "+x (derecha)", "-x (izquierda)" };
       ImGui::Combo("Escalera sube", &S.esc_dir, dirs, 4); }
+    { const char* lados[] = { "-z (arriba en la planta)", "+z (abajo)", "-x (izquierda)", "+x (derecha)" };
+      ImGui::Combo("Puerta del ascensor", &S.asc_lado, lados, 4); }
+    if (ImGui::TreeNode("Graficos del ascensor")) {
+        elegir_grafico("Suelo cabina", &S.asc_tex[0], true);
+        elegir_grafico("Techo cabina", &S.asc_tex[1], true);
+        elegir_grafico("Paredes cabina", &S.asc_tex[2], true);
+        elegir_grafico("Puertas", &S.asc_tex[3], true);
+        ImGui::TextDisabled("Sin grafico: el de las paredes");
+        ImGui::TreePop();
+    }
 
     ImGui::SeparatorText("Mapa");
     char t[32]; memcpy(t, S.map->title, 32);

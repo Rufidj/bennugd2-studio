@@ -262,6 +262,66 @@ Hecho en el núcleo C (`libmod_3d_wldmap.c`, `libmod_3d_wld.c`, `libmod_3d_wlded
 Pendiente: el canto del forjado que se ve por el hueco de una escalera junto a una fachada sale con la textura de
 la fachada (la del bloque).
 
+### 6.6 Estado (fase 5, 2026-12-28)
+
+Hecho en el núcleo C y en el modo planta. Lo que se mueve no va en una entidad aparte (lo que proponía la sección
+5): va en el mismo modelo, en submallas propias que se rehacen en la CPU al moverse, y la colisión son cajas del
+controlador de personaje, no cuerpos cinemáticos de Jolt.
+
+- **Sector móvil** (campos nuevos al final de `SECT`: `move`, `move_to`, `move_speed`, `move_wait`; 0 = quieto,
+  como antes):
+  - *Puerta* (`G3D_WLD_MOVE_DOOR`): el techo baja hasta el suelo (cerrada; así arranca) y sube hasta `ceil_h`.
+  - *Plataforma* (`G3D_WLD_MOVE_LIFT`): el suelo va de `floor_h` a `move_to`. El techo del hueco sube con ella si
+    estaba abierto.
+  - *Cabina* (`G3D_WLD_MOVE_CABIN`), el ascensor cerrado: suelo, techo y paredes van juntos y paran en cada capa
+    que haya entre `floor_h` y `move_to`. Sus **puertas de rellano** son las puertas con su misma etiqueta: se abren
+    al llegar a esa planta, y la cabina no arranca hasta que se han cerrado.
+  - `G3D_WLD_MOVE_AUTO` (bit 0x100): la puerta se abre al acercarse alguien y la plataforma sube al pisarla.
+    `move_wait`: segundos antes de volver sola (0 = hasta que se use otra vez). Velocidad por defecto: 2 m/s.
+- **Construcción:** la parte estática se hace con el móvil «lo más abierto» (puerta abierta, plataforma abajo).
+  Las paredes contra macizo o vacío son estáticas; las que dan a vecinos abiertos son dinámicas y se rehacen al
+  moverse. Cada submalla dinámica tiene un tamaño fijo (muestreado en cada altura donde cambia algo) y se rellena
+  con vértices degenerados. Van marcadas `wld_dynamic`: fuera del colisionador estático de Jolt y del trazado de
+  rayos.
+- **Colisión:** cajas AABB por móvil en el controlador de personaje (`g_boxes`). Con Jolt el suelo es el más alto
+  de los dos (`box_ground`), así el personaje va montado en la plataforma o la cabina. Una puerta que baja se da la
+  vuelta si hay alguien debajo.
+- **Juego:** `G3D_WLD_USE(x, y, z, alcance)` usa lo más cercano: una puerta se abre o se cierra; la puerta de
+  rellano llama a su cabina; dentro de la cabina, va a la planta siguiente (sube, y desde arriba baja).
+  `G3D_WLD_MOVER_START(etiqueta)` dispara los de esa etiqueta; `G3D_WLD_LIFT_CALL(etiqueta, planta)` manda la cabina
+  a una planta (para una botonera hecha en el juego) y `G3D_WLD_LIFT_STOP(etiqueta)` dice en qué planta está.
+- **Botonera:** la cabina guarda todas las plantas pulsadas (`calls`, un bit por parada) y las atiende como un
+  ascensor de verdad: primero las que le pillan de camino, luego da la vuelta. Con algo pendiente, sus puertas
+  abiertas esperan como mucho 1,5 s. Para el panel del juego están `G3D_WLD_LIFT_AT` (en qué cabina estás),
+  `_STOPS`, `_FLOOR` (lo que enseña el visor), `_DIR` y `_CALLS` (botones encendidos). `G3D_WLD_USABLE` dice qué
+  haría la E, para mostrar el aviso («E: abrir la puerta», «E: llamar al ascensor»…). La demo y el *Jugar* del editor
+  traen la botonera (visor con la planta y la flecha, un botón por planta que se enciende en ámbar, teclas 0-9) y
+  los avisos.
+- **Editor:**
+  - En el panel del sector: *Movimiento* (Quieto, Puerta, Plataforma, Cabina), *Hasta*, *Velocidad*, *Espera* y
+    *Automática*.
+  - Herramienta *Ascensor* (`g3d_wldedit_lift`): se arrastra el rectángulo de la cabina y, con R, se elige el
+    lado de la puerta. Desde la capa actual hasta la última, en cada planta pone un anillo de muros de 20 cm por
+    fuera con una puerta de rellano de 1 m. Abajo pone la cabina (2,5 m) y, en las plantas de encima, el hueco.
+    Todo lleva una etiqueta nueva.
+  - *Jugar* usa la E.
+  - Órdenes de guion: `prop x z mov|hasta|vel|espera|auto valor`, `ascensor x0 z0 x1 z1 lado [etiqueta
+    [capa_arriba]]` y `asc_graficos suelo techo paredes puertas`.
+  - La comprobación de huecos entre capas no mira los sectores que se mueven.
+- **Comprobación:** `DemoWLD/oficina5.wld` (fuentes en `oficina5_src/`). Es la oficina de tres plantas con:
+  - todas las puertas de sala como puertas, la de la entrada automática;
+  - un ascensor cerrado de la planta baja a la 2, en la oficina del este;
+  - una plataforma automática en la plaza que sube a un escenario.
+
+  Tiene 0 problemas. En juego (BennuGD3, Vulkan), el personaje llama al ascensor, entra, sube a la planta 1 montado
+  en la cabina y sale.
+
+Limitaciones:
+- Dos móviles pegados comparten la pared de entre ellos, y la rehace solo el primero.
+- Las cajas de colisión de las paredes de la cabina solo valen para paredes alineadas con x o z.
+- Las puertas son cajas (AABB).
+- No hay sonido todavía.
+
 ## 7. Herramientas compuestas
 
 Para que no haya que construir a mano lo que tiene varias piezas:
@@ -271,7 +331,7 @@ Para que no haya que construir a mano lo que tiene varias piezas:
 | **Escalera** | se dibuja el rectángulo y la dirección de subida; crea N sectores escalón (alto ≤ 0,5 m, lo que sube el personaje) hasta el suelo de la capa de arriba y abre el hueco encima |
 | **Hueco** | se dibuja un polígono que atraviesa dos capas: quita ese trozo de la de arriba y pone `sin_techo` abajo |
 | **Puerta** | se dibuja la puerta en una pared: crea el sector fino de puerta, sus dinteles y su movimiento |
-| **Ascensor** | se dibuja el hueco: crea las paredes del hueco en las plantas que atraviesa, la plataforma y su recorrido |
+| **Ascensor** | se dibuja la cabina: crea las paredes del hueco en las plantas que atraviesa, la puerta de cada rellano, la cabina y su recorrido (hecho, fase 5) |
 | **Cristal** | se elige una pared entre dos sectores: le pone textura central y material transparente |
 
 ## 8. Formato de archivo (implementado en la fase 1)
@@ -296,7 +356,7 @@ antes»**. Así un mapa nuevo abre en un motor más viejo y uno viejo en un moto
 | `CAPA` | una por capa, hecha a su vez de bloques: |
 | `  HEAD` | 1 registro: nombre[32], elevación |
 | `  VERT` | x, z en `double` (metros) |
-| `  SECT` | suelo, techo (`float`, sobre la elevación), textura de suelo y de techo, etiqueta |
+| `  SECT` | suelo, techo (`float`, sobre la elevación), textura de suelo y de techo, etiqueta, losa y su textura (fase 2), movimiento, hasta, velocidad y espera (fase 5) |
 | `  WALL` | v0, v1, delante, detrás, texturas superior, central e inferior, desplazamiento x e y (`float`), etiqueta, indicadores (1 = panel; fase 4) |
 | `  FLAG` | x, z en `double`, número |
 | `TEXS` | (fase 4; solo si hay) código, tipo (0 gráfico, 1 imagen, 2 animada), primero, cuántos, fps, opacidad, ruta[128] |
@@ -304,8 +364,8 @@ antes»**. Así un mapa nuevo abre en un motor más viejo y uno viejo en un moto
 Little endian; `float` y `double` IEEE. Las coordenadas van en `double` para que convertir un mapa de DIV no pierda
 nada: el convertido construye exactamente lo mismo que el original.
 
-Bloques previstos para fases siguientes: `MATS` (materiales), `MOVE`
-(sectores móviles) y `OBJS` (objetos del motor).
+Bloques previstos para fases siguientes: `MATS` (materiales) y `OBJS` (objetos del motor). Los sectores móviles
+no necesitaron bloque propio: van en `SECT`.
 
 **Lectura segura:** un archivo cortado, con listas que dicen tener más de lo que caben o con números no finitos se
 rechaza sin colgarse ni salirse de la memoria (probado con miles de archivos dañados bajo AddressSanitizer). El

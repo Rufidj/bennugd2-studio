@@ -193,6 +193,75 @@ o una llamada desde el script por etiqueta (`G3D_WLD_MOVER_START(tag)`).
   ya no podrá abrirlo; «Guardar como» permite elegir otro nombre.
 - **Jugar:** botón que lanza el mapa con el motor, como el resto de editor3d.
 
+### 6.4 Estado (fase 3, 2026-12-28)
+
+Hecho en `editor3d/src/planta.cpp` sobre el núcleo `libmod_3d_wldedit.c`:
+
+- **Núcleo de edición** (`g3d_wldedit_*`): dibujar sector o bloque, mover vértice, partir pared, borrar, unir,
+  copiar y quitar capas. Cada operación deja el mapa limpio: el contorno se corta en los vértices y cruces que ya
+  existen, cada trozo recibe la pareja de sectores correcta, y al final las paredes se renombran con lo que el
+  cargador verá (`g3d_wld_plan_wall_sides`, consulta exacta, sin muestrear). Una operación que dejaría paredes
+  cruzadas se rechaza y el mapa no cambia. Prueba: `tests/test_wld_edit.c`, con un fuzz aleatorio.
+- **Cargador:** el voto que da sector a cada cara va de fuera adentro (por área); un sector rodeado por otro ya no
+  empata. Los mapas de DIV salen idénticos.
+- **Editor:** modo «Planta» con capas (ojo, candado, elevación, nueva encima copiando el contorno), papel cebolla
+  de la capa de abajo, ajuste a vértice, pared o rejilla, colores por altura, propiedades de sector, pared y
+  bandera, paleta del FPG, pintar, problemas, deshacer y rehacer, abrir DIV, guardar, y **Jugar** con BennuGD3 o
+  BennuGD2 (escribe y compila un `jugar.prg` en la carpeta temporal).
+- **Pruebas sin manos:** `EDITOR_PLANTA_GUION=archivo` ejecuta órdenes (`sector`, `bloque`, `capa_nueva`,
+  `pintar`, `jugar`…), una por fotograma. Con un guion se dibujó la casa de la fase 2: mismos 19 sectores y
+  59 paredes en planta baja, mismas alturas en los 528 puntos de muestra y la misma malla salvo el orden de los
+  triángulos; se jugó en BennuGD3 y BennuGD2, subiendo la escalera.
+
+Con el edificio de oficinas de prueba (`~/Escritorio/DemoWLD/oficina_src`, 3 plantas + azotea, dibujado por guion)
+salieron y se arreglaron:
+- **Bloques bajos** (barandillas, mostradores) bajo un techo se dibujaban como una pared hasta el techo: un bloque
+  (macizo con losa) es una caja y por encima no se dibuja nada. Los sectores macizos de DIV, sin losa, siguen siendo
+  columnas.
+- **Luces automáticas** en pasos de puerta y ventanas (sectores de menos de 1 m²): ya no llevan luz propia.
+- **Textura de las paredes al dibujar:** una pared con un bloque o el vacío al otro lado solo la ve el sector nuevo y
+  toma su textura; una entre dos salas es compartida y conserva la suya.
+- **Comprobación de huecos bajo forjado:** solo con el forjado inmediatamente superior y solo si el hueco se ve
+  (algún vecino no llega hasta el forjado).
+- **BennuGD2:** las texturas del FPG salían en blanco (con sdl-gpu el gráfico vive en la GPU); se leen con
+  `bitmap_update_surface`.
+
+Pendiente para después: elegir y arrastrar alturas en la vista 3D, pintar en 3D.
+
+### 6.5 Estado (fase 4, 2026-12-28)
+
+Hecho en el núcleo C (`libmod_3d_wldmap.c`, `libmod_3d_wld.c`, `libmod_3d_wldedit.c`) y en el modo planta:
+
+- **Texturas del mapa** (bloque `TEXS`): un código propio (el editor usa 1000 en adelante) que es un gráfico del
+  FPG con propiedades, una animación o una imagen suelta:
+  - *gráfico* (`first`, 0 = el mismo código) con **opacidad**: entre 0 y 1 es un cristal, que se dibuja mezclado,
+    no da sombra ni entra en el trazado de rayos (`G3DMesh.blend_alpha`);
+  - *animada*: los gráficos `first .. first + count - 1` a `fps`. Las mallas usan una textura propia a la que
+    `g3d_wld_frame_anim` (lo llama el motor cada fotograma) le cambia la imagen; reconstruir el mapa reutiliza la
+    misma (el editor reconstruye a menudo);
+  - *imagen* (PNG, JPG…): ruta relativa a la carpeta del mapa (`G3DWldMap.dir`, no se guarda: la pone quien
+    lo abre). El motor la carga con `g3d_wld_set_file_loader`; *Jugar* del editor copia las imágenes junto al
+    mapa temporal.
+- **Paneles** (`WALL.flags` & `G3D_WLD_WALL_PANE`): la textura central de una pared entre dos sectores abiertos
+  tapa el hueco desde el suelo más alto al techo más bajo, una sola vez (no por las dos caras). Con una textura de
+  cristal es una ventana o una mampara; el alféizar y el dintel siguen con las texturas inferior y superior.
+- **Escalera** (`g3d_wldedit_stair`): un rectángulo y hacia dónde sube; peldaños de 35 cm como mucho hasta el suelo
+  de la capa de encima (el último peldaño es el canto del forjado). Los peldaños copian el sector de plantilla (sin
+  techo; en una planta alta, macizos hasta el forjado) y en la capa de encima el rectángulo pasa a ser hueco. Todo o
+  nada.
+- **Hueco** (`g3d_wldedit_hole`): un polígono; en esta capa sin suelo y en la de abajo sin techo.
+- **Editor:** herramientas *Escalera* (arrastrar; R gira; enseña los peldaños que saldrán) y *Hueco* (como
+  Sector); casilla *Panel (cristal, reja)* en la pared; sección *Texturas del mapa* en el panel Texturas (Cristal,
+  Animada, PNG… con su opacidad, fotogramas y velocidad); las texturas del mapa salen también en los selectores.
+  Órdenes de guion: `escalera x0 z0 x1 z1 dir`, `hueco pts`, `panel x z código`,
+  `textura código tipo primero cuántos fps opacidad [ruta]`.
+- **Comprobación:** `DemoWLD/edificio4.wld` (fuentes en `edificio4_src/`, generado por el guion del editor):
+  casa de dos plantas con azotea, ventanas de cristal en las dos plantas, despacho de cristal con su puerta,
+  escalera hecha con la herramienta, estanque de agua animada y un cartel PNG. 0 problemas en la comprobación.
+
+Pendiente: el canto del forjado que se ve por el hueco de una escalera junto a una fachada sale con la textura de
+la fachada (la del bloque).
+
 ## 7. Herramientas compuestas
 
 Para que no haya que construir a mano lo que tiene varias piezas:
@@ -223,18 +292,19 @@ antes»**. Así un mapa nuevo abre en un motor más viejo y uno viejo en un moto
 
 | Bloque | Contenido |
 |---|---|
-| `INFO` | 1 registro: texel (metros por texel), cielo, título[32] |
+| `INFO` | 1 registro: texel (metros por texel), cielo, título[32], FPG[128] (ruta relativa al mapa si se puede; vacía en los mapas de antes) |
 | `CAPA` | una por capa, hecha a su vez de bloques: |
 | `  HEAD` | 1 registro: nombre[32], elevación |
 | `  VERT` | x, z en `double` (metros) |
 | `  SECT` | suelo, techo (`float`, sobre la elevación), textura de suelo y de techo, etiqueta |
-| `  WALL` | v0, v1, delante, detrás, texturas superior, central e inferior, desplazamiento x e y (`float`), etiqueta |
+| `  WALL` | v0, v1, delante, detrás, texturas superior, central e inferior, desplazamiento x e y (`float`), etiqueta, indicadores (1 = panel; fase 4) |
 | `  FLAG` | x, z en `double`, número |
+| `TEXS` | (fase 4; solo si hay) código, tipo (0 gráfico, 1 imagen, 2 animada), primero, cuántos, fps, opacidad, ruta[128] |
 
 Little endian; `float` y `double` IEEE. Las coordenadas van en `double` para que convertir un mapa de DIV no pierda
 nada: el convertido construye exactamente lo mismo que el original.
 
-Bloques previstos para fases siguientes: `TEXS` (texturas, PNG y animadas), `MATS` (materiales), `MOVE`
+Bloques previstos para fases siguientes: `MATS` (materiales), `MOVE`
 (sectores móviles) y `OBJS` (objetos del motor).
 
 **Lectura segura:** un archivo cortado, con listas que dicen tener más de lo que caben o con números no finitos se

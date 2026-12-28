@@ -158,6 +158,7 @@ add_executable(editor3d
     src/main.cpp
     src/engine_bridge.c
     src/hud2d.c             # lectura de FPG/FNT nativos para el previo del HUD 2D
+    src/planta.cpp          # modo Planta: mapas .wld con capas
     ${IMGUI_SRC}
 )
 

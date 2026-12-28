@@ -164,6 +164,7 @@ static std::vector<std::string> scan_textures(const std::string& dir) {
 #include "hud2d.h"             // FPG/FNT/PNG nativos: el previo del HUD 2D
 #include <fstream>
 #include "carretera.h"         // herramienta Carretera: por donde se puede circular (vive en la escena)
+#include "planta.h"            // modo Planta: mapas .wld con capas (plantas de un edificio)
 
 // ---- API C del motor (core de libmod_3d, sin la capa BennuGD2) --------------
 extern "C" {
@@ -1509,7 +1510,7 @@ int main(int, char**) {
     /* ---- MODOS DE TRABAJO ----
        El editor no ensenia todo a la vez: cada modo saca sus herramientas y sus
        paneles, y esconde lo que no toca. Es lo que hace que no se amontone. */
-    enum Modo { M_ESCENA, M_TERRENO, M_PERSONAJES, M_INTERFAZ, M_CODIGO, M_NUM };
+    enum Modo { M_ESCENA, M_TERRENO, M_PERSONAJES, M_INTERFAZ, M_CODIGO, M_PLANTA, M_NUM };
     int  modo = M_ESCENA;
     car::EditorCarretera via;              // la carretera de la escena abierta (carretera.h)
     if (const char* em = getenv("EDITOR_MODO")) { int m_ = atoi(em); if (m_ >= 0 && m_ < M_NUM) modo = m_; }   // depuracion: arrancar en un modo
@@ -1552,7 +1553,7 @@ int main(int, char**) {
     // ---- herramienta activa (toolbar con iconos) ----
     enum Tool { T_SELECT, T_MOVE, T_ROTATE, T_SCALE, T_PLACE, T_RAISE, T_LOWER, T_SMOOTH, T_FLATTEN, T_PAINT,
                 T_HOLE, T_ZONE, T_LAKE, T_RIVER, T_WATERFALL, T_WATERSOURCE, T_VERTEX,
-                T_SCATTER, T_HUD, T_SPRITE, T_CLOTH, T_ROPE, T_LIGHT, T_ROAD };
+                T_SCATTER, T_HUD, T_SPRITE, T_CLOTH, T_ROPE, T_LIGHT, T_ROAD, T_PLANTA };
     bool hole_fill = false;   // T_HOLE: false=perforar, true=rellenar
     int tool = T_SELECT;
     int road_nodo_sel = -1;   // T_ROAD: punto elegido del circuito
@@ -8347,6 +8348,31 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
     int vp_w = 1280, vp_h = 720;      // tamano de la ventana de viewport (px)
     bool vp_hovered = false;
 
+    // ---- modo Planta (planta.cpp): lo que le presta el editor ----
+    PlantaHost planta_host;
+    planta_host.scene_main = scene;
+    planta_host.cam_target = vcam_target; planta_host.cam_dist = &cam_dist;
+    planta_host.cam_pitch = &cam_pitch;   planta_host.cam_yaw = &cam_yaw;
+    planta_host.log = [&](const std::string& t) { console_add(t); };
+    planta_host.project_dir = project_dir;
+    {
+#ifdef _WIN32
+        std::string c2 = fs::absolute(ruta_util("bgdc.exe", BGDC_PATH)).generic_string();
+        std::string c3n = "bgd3c.exe";
+#else
+        std::string c2 = ruta_util("lib/bgdc", BGDC_PATH);
+        std::string c3n = "bgd3c";
+#endif
+        if (fs::exists(c2)) planta_host.bgd2_bin = fs::path(c2).parent_path().generic_string();
+        // BennuGD3: BGD3_BIN, una carpeta bgd3 junto al editor, o la compilacion de ~/BennuGD3
+        std::vector<std::string> c3;
+        if (const char* e = getenv("BGD3_BIN")) c3.push_back(e);
+        c3.push_back(ruta_util("bgd3", ""));
+        if (const char* hm = getenv("HOME")) c3.push_back(std::string(hm) + "/BennuGD3/build/linux-gnu/bin");
+        for (auto& d : c3) if (!d.empty() && fs::exists(fs::path(d) / c3n)) { planta_host.bgd3_bin = d; break; }
+    }
+    int modo_planta_ant = -1;
+
     // Punto de colocacion bajo el raton (sx,sy en pixeles del viewport):
     // sobre agua -> superficie del agua (para que floten); Alt o sin place_on_water
     // -> terreno/fondo del lago. Devuelve false si no acierta nada.
@@ -8618,6 +8644,10 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
             bool shift = ImGui::GetIO().KeyShift;
             // con la herramienta Carretera, deshacer/rehacer es el de la carretera (puntos, ancho, peralte...)
             const bool en_carretera = modo == M_TERRENO && tool == T_ROAD;
+            if (modo == M_PLANTA) {        // el modo planta tiene su propio deshacer y nada de objetos
+                if (ctrl && !shift && ImGui::IsKeyPressed(ImGuiKey_Z, false)) planta::undo();
+                if (ctrl && ((shift && ImGui::IsKeyPressed(ImGuiKey_Z, false)) || ImGui::IsKeyPressed(ImGuiKey_Y, false))) planta::redo();
+            } else {
             if (ctrl && !shift && ImGui::IsKeyPressed(ImGuiKey_Z, false)) { if (en_carretera) via.do_undo(); else do_undo(); }
             if (ctrl && ((shift && ImGui::IsKeyPressed(ImGuiKey_Z, false)) ||
                          ImGui::IsKeyPressed(ImGuiKey_Y, false)))          { if (en_carretera) via.do_redo(); else do_redo(); }
@@ -8626,6 +8656,7 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
             if (ctrl && ImGui::IsKeyPressed(ImGuiKey_V, false)) paste_obj();
             if (!ctrl && ImGui::IsKeyPressed(ImGuiKey_Delete, false) && obj_sel >= 0)
                 delete_obj(obj_sel);
+            }
         }
 
         // DEPURACION: EDITOR_AUTOPLAY=1 lanza Play solo (para reproducir fallos sin GUI)
@@ -8755,7 +8786,7 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
             }
             if (ImGui::BeginMenu("Ventana")) {
                 ImGui::TextDisabled("MODO DE TRABAJO");
-                const char* nm[] = { "Escena", "Terreno", "Personajes", "Interfaz", "Codigo" };
+                const char* nm[] = { "Escena", "Terreno", "Personajes", "Interfaz", "Codigo", "Planta" };
                 for (int i = 0; i < M_NUM; i++)
                     if (ImGui::MenuItem(nm[i], nullptr, modo == i)) modo = i;
                 ImGui::Separator();
@@ -8928,6 +8959,7 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
                     { ICON_FA_PERSON_RUNNING,  "Personajes", "Sprites 3D, hojas y animaciones" },
                     { ICON_FA_FONT,            "Interfaz",   "HUD 2D y menus del juego" },
                     { ICON_FA_CODE,            "Codigo",     "Scripts, variables y consola" },
+                    { ICON_FA_MAP,             "Planta",     "Mapas .wld por plantas (como DIV, en 3D): sectores, capas, puertas..." },
                 };
                 for (int i = 0; i < M_NUM; i++) {
                     bool on = (modo == i);
@@ -9036,6 +9068,16 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
             ImGui::DockBuilderDockWindow(ICON_FA_LIGHTBULB "  Luces", right);
             ImGui::DockBuilderDockWindow(ICON_FA_PERSON_RUNNING "  Sprites 3D", bottom);
             ImGui::DockBuilderDockWindow("Editor de codigo", center);
+            if (modo == M_PLANTA) {       // la planta a la izquierda del visor 3D, sus paneles alrededor
+                ImGuiID plano, vista = center;
+                ImGui::DockBuilderSplitNode(vista, ImGuiDir_Left, 0.55f, &plano, &vista);
+                ImGui::DockBuilderDockWindow(ICON_FA_MAP "  Planta", plano);
+                ImGui::DockBuilderDockWindow("Escena", vista);
+                ImGui::DockBuilderDockWindow(ICON_FA_LAYER_GROUP "  Capas", left);
+                ImGui::DockBuilderDockWindow(ICON_FA_IMAGES "  Texturas", lbottom);
+                ImGui::DockBuilderDockWindow(ICON_FA_SLIDERS "  Propiedades WLD", right);
+                ImGui::DockBuilderDockWindow(ICON_FA_TRIANGLE_EXCLAMATION "  Problemas", bottom);
+            }
             ImGui::DockBuilderFinish(ds);
             // las ventanas que ese modo necesita, abiertas
             if (modo == M_PERSONAJES) show_spr_win = true;
@@ -9124,6 +9166,8 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Menu principal, de pausa y de opciones");
                 if (ImGui::Button(ICON_FA_COMMENT "   Dialogos", ImVec2(-1, 0))) { show_dialogos = true; enfocar_panel = "Dialogos del juego"; }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lo que dice la gente: bocadillos, paginas y respuestas");
+            } else if (modo == M_PLANTA) {
+                planta::rail();
             } else if (modo == M_CODIGO) {
                 grupo("CODIGO");
                 if (ImGui::Button(ICON_FA_FILE_CODE "   main.prg", ImVec2(-1, 0))) open_main_script();
@@ -9139,6 +9183,14 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
             }
             ImGui::End();
         }
+
+        // ---- modo Planta: entrar, salir y sus ventanas (planta.cpp) ----
+        if (modo != modo_planta_ant) {
+            if (modo_planta_ant == M_PLANTA) { planta::leave(planta_host); if (tool == T_PLANTA) tool = T_SELECT; }
+            if (modo == M_PLANTA) { planta::enter(planta_host); tool = T_PLANTA; obj_sel = -1; }
+            modo_planta_ant = modo;
+        }
+        if (modo == M_PLANTA) planta::frame(planta_host);
 
         { static bool una = true;
           if (una && getenv("EDITOR_ABRIR")) { std::string r = scenes_dir + "/" + getenv("EDITOR_ABRIR"); load_scene(r); scene_path = r; }
@@ -9418,7 +9470,7 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
         ImGuizmo::SetOrthographic(false);
         ImGuizmo::SetDrawlist();
         ImGuizmo::SetRect(img_min.x, img_min.y, avail.x, avail.y);
-        bool gizmo_tool = !playing && (tool == T_MOVE || tool == T_ROTATE || tool == T_SCALE);
+        bool gizmo_tool = !playing && modo != M_PLANTA && (tool == T_MOVE || tool == T_ROTATE || tool == T_SCALE);
         // GIZMO de la pista propia: moverla, girarla y escalarla en el visor, como un objeto
         if (gizmo_tool && obj_sel >= 0 && obj_sel < (int)objects.size()) {
             SObj& o = objects[obj_sel];
@@ -10064,7 +10116,7 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
                     dlg->AddCircle(p, 4.0f, IM_COL32(20, 20, 20, 255), 10, 1.5f);
                 }
         }
-        if (!playing && vp_hovered && !ImGuizmo::IsOver()) {
+        if (!playing && vp_hovered && !ImGuizmo::IsOver() && modo != M_PLANTA) {
             ImVec2 mp = ImGui::GetIO().MousePos;
             float sx = mp.x - img_min.x, sy = mp.y - img_min.y;
             float hit[3];
@@ -15276,6 +15328,11 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
             case M_CODIGO:     ImGui::SetWindowFocus("Escenas del proyecto");
                                ImGui::SetWindowFocus("Variables del juego");
                                ImGui::SetWindowFocus("Editor de codigo"); break;
+            case M_PLANTA:     ImGui::SetWindowFocus(ICON_FA_LAYER_GROUP "  Capas");
+                               ImGui::SetWindowFocus(ICON_FA_IMAGES "  Texturas");
+                               ImGui::SetWindowFocus(ICON_FA_SLIDERS "  Propiedades WLD");
+                               ImGui::SetWindowFocus(ICON_FA_TRIANGLE_EXCLAMATION "  Problemas");
+                               ImGui::SetWindowFocus(ICON_FA_MAP "  Planta"); break;
             }
             ImGui::SetWindowFocus("Escena");   // la vista 3D, siempre en su sitio
         }
@@ -15411,7 +15468,9 @@ if (o.mueve_telas) fputs(" MUEVETELAS 1", f);
         g3d_renderer_set_viewport_physical(0, 0, (unsigned)vp.w, (unsigned)vp.h);
         glBindFramebuffer(GL_FRAMEBUFFER, vp.fbo);
         glViewport(0, 0, vp.w, vp.h);
+        if (modo == M_PLANTA && planta::scene() >= 0) g3d_scene_set_active(planta::scene());   // el visor ensenia el mapa
         g3d_renderer_render();
+        if (modo == M_PLANTA) g3d_scene_set_active(scene);
 
         // ---- componer la UI en la ventana real ----
         glBindFramebuffer(GL_FRAMEBUFFER, 0);

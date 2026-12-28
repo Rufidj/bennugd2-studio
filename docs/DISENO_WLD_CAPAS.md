@@ -276,6 +276,12 @@ controlador de personaje, no cuerpos cinemáticos de Jolt.
   - *Cabina* (`G3D_WLD_MOVE_CABIN`), el ascensor cerrado: suelo, techo y paredes van juntos y paran en cada capa
     que haya entre `floor_h` y `move_to`. Sus **puertas de rellano** son las puertas con su misma etiqueta: se abren
     al llegar a esa planta, y la cabina no arranca hasta que se han cerrado.
+  - *Corredera* (`G3D_WLD_MOVE_SLIDE`): el sector es un paso (su techo no se mueve) y la hoja, una caja 3 cm más fina
+    por cada cara que el muro, se desliza a lo largo del lado más largo del sector hasta meterse en la pared de al
+    lado. Va en dos hojas desde el centro o en una sola hacia -x/-z (`G3D_WLD_MOVE_SLIDE_NEG`, 0x200) o hacia +x/+z
+    (`_POS`, 0x400). Velocidad por defecto: 1 m/s. El gráfico de la hoja es el central de la pared entre la puerta y
+    la sala (si no, el de arriba). Choca con una caja por hoja y no se cierra sobre nadie. Las puertas de rellano de
+    la herramienta *Ascensor* son correderas de dos hojas, como las de verdad.
   - `G3D_WLD_MOVE_AUTO` (bit 0x100): la puerta se abre al acercarse alguien y la plataforma sube al pisarla.
     `move_wait`: segundos antes de volver sola (0 = hasta que se use otra vez). Velocidad por defecto: 2 m/s.
 - **Construcción:** la parte estática se hace con el móvil «lo más abierto» (puerta abierta, plataforma abajo).
@@ -298,14 +304,14 @@ controlador de personaje, no cuerpos cinemáticos de Jolt.
   traen la botonera (visor con la planta y la flecha, un botón por planta que se enciende en ámbar, teclas 0-9) y
   los avisos.
 - **Editor:**
-  - En el panel del sector: *Movimiento* (Quieto, Puerta, Plataforma, Cabina), *Hasta*, *Velocidad*, *Espera* y
-    *Automática*.
+  - En el panel del sector: *Movimiento* (Quieto, Puerta, Plataforma, Cabina, Corredera), *Hojas* (corredera),
+    *Hasta*, *Velocidad*, *Espera*, *Automática* y *Gráfico de la puerta*.
   - Herramienta *Ascensor* (`g3d_wldedit_lift`): se arrastra el rectángulo de la cabina y, con R, se elige el
     lado de la puerta. Desde la capa actual hasta la última, en cada planta pone un anillo de muros de 20 cm por
     fuera con una puerta de rellano de 1 m. Abajo pone la cabina (2,5 m) y, en las plantas de encima, el hueco.
     Todo lleva una etiqueta nueva.
   - *Jugar* usa la E.
-  - Órdenes de guion: `prop x z mov|hasta|vel|espera|auto valor`, `ascensor x0 z0 x1 z1 lado [etiqueta
+  - Órdenes de guion: `prop x z mov|hojas|hasta|vel|espera|auto valor`, `puerta_grafico x z código`, `ascensor x0 z0 x1 z1 lado [etiqueta
     [capa_arriba]]` y `asc_graficos suelo techo paredes puertas`.
   - La comprobación de huecos entre capas no mira los sectores que se mueven.
 - **Comprobación:** `DemoWLD/oficina5.wld` (fuentes en `oficina5_src/`). Es la oficina de tres plantas con:
@@ -399,6 +405,7 @@ Cada fase termina con algo que se puede comprobar:
 ## 11. Decisiones (tomadas el 2026-12-28)
 
 1. **Texturas:** las dos, FPG y PNG con materiales completos (normales, relieve).
-2. **Puertas:** las dos, verticales estilo Doom y de modelo glTF; también correderas dentro de la pared.
+2. **Puertas:** las dos, verticales estilo Doom y de modelo glTF; también correderas dentro de la pared (verticales y
+   correderas hechas en la fase 5; las de modelo, con los objetos de la fase 6).
 3. **Pendientes (rampas):** cuando hagan falta; no tienen fase fija.
 4. **«Jugar» desde el editor:** con BennuGD2 y BennuGD3 si se puede; si no, BennuGD3.

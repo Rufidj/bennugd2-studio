@@ -447,8 +447,8 @@ static int grafico_puerta(G3DWldLayer* l, int sec, int code) {
         if (w.front != sec && w.back != sec) continue;
         int o = w.front == sec ? w.back : w.front;
         if (o < 0 || o >= l->nsector || l->sector[o].ceil_h <= l->sector[o].floor_h) continue;
-        if (!ahora) ahora = w.top;
-        if (code) w.top = code;
+        if (!ahora) ahora = w.mid ? w.mid : w.top;
+        if (code) w.top = w.mid = code;              // arriba: la puerta que baja; central: la hoja de una corredera
     }
     return ahora;
 }
@@ -961,7 +961,11 @@ static void guion_paso() {
             else if (pal[2] == "tsuelo") sc.floor_tex = (int)val; else if (pal[2] == "ttecho") sc.ceil_tex = (int)val;
             else if (pal[2] == "losa") sc.slab = val; else if (pal[2] == "tlosa") sc.slab_tex = (int)val;
             else if (pal[2] == "tag") sc.tag = (int)val;
-            else if (pal[2] == "mov") sc.move = (sc.move & ~G3D_WLD_MOVE_KIND) | std::clamp((int)val, 0, G3D_WLD_MOVE_CABIN);
+            else if (pal[2] == "mov") sc.move = (sc.move & ~G3D_WLD_MOVE_KIND) | std::clamp((int)val, 0, G3D_WLD_MOVE_SLIDE);
+            else if (pal[2] == "hojas") {          // 0 dos desde el centro, -1 una hacia -x/-z, 1 una hacia +x/+z
+                sc.move &= ~(G3D_WLD_MOVE_SLIDE_NEG | G3D_WLD_MOVE_SLIDE_POS);
+                if (val < 0) sc.move |= G3D_WLD_MOVE_SLIDE_NEG; else if (val > 0) sc.move |= G3D_WLD_MOVE_SLIDE_POS;
+            }
             else if (pal[2] == "auto") sc.move = val != 0 ? sc.move | G3D_WLD_MOVE_AUTO : sc.move & ~G3D_WLD_MOVE_AUTO;
             else if (pal[2] == "hasta") sc.move_to = val; else if (pal[2] == "vel") sc.move_speed = val;
             else if (pal[2] == "espera") sc.move_wait = val;
@@ -1583,15 +1587,16 @@ static void panel_propiedades() {
         campo([&] { return ImGui::InputInt("Etiqueta", &s.tag); });
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Para el codigo del juego: G3D_WLD_TAG_AT.\n"
                                                       "Una cabina y las puertas con su misma etiqueta van juntas");
-        {   const char* tipos[] = { "Quieto", "Puerta", "Plataforma", "Cabina (ascensor cerrado)" };
-            int tipo = std::clamp(s.move & G3D_WLD_MOVE_KIND, 0, 3);
-            if (ImGui::Combo("Movimiento", &tipo, tipos, 4)) { apuntar(); s.move = (s.move & ~G3D_WLD_MOVE_KIND) | tipo; hecho(); }
+        {   const char* tipos[] = { "Quieto", "Puerta", "Plataforma", "Cabina (ascensor cerrado)", "Corredera" };
+            int tipo = std::clamp(s.move & G3D_WLD_MOVE_KIND, 0, 4);
+            if (ImGui::Combo("Movimiento", &tipo, tipos, 5)) { apuntar(); s.move = (s.move & ~G3D_WLD_MOVE_KIND) | tipo; hecho(); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puerta: el techo baja hasta el suelo (cerrada) y sube al abrir.\n"
+                                                          "Corredera: la hoja se mete en la pared de al lado (el hueco de la puerta en un muro grueso).\n"
                                                           "Plataforma: el suelo sube hasta 'Hasta' y vuelve.\n"
                                                           "Cabina: suelo, techo y paredes juntos, parando en cada capa hasta 'Hasta'.\n"
                                                           "En el juego: E (G3D_WLD_USE) o G3D_WLD_MOVER_START(etiqueta)");
             if (tipo) {
-                if (tipo != G3D_WLD_MOVE_DOOR) {
+                if (tipo == G3D_WLD_MOVE_LIFT || tipo == G3D_WLD_MOVE_CABIN) {
                     campo([&] { return ImGui::DragFloat("Hasta (m)", &s.move_to, 0.05f, -100, 500, "%.2f"); });
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Altura a la que llega el suelo, sobre la elevacion de esta capa");
                 }
@@ -1599,7 +1604,18 @@ static void panel_propiedades() {
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: la de siempre (2 m/s)");
                 campo([&] { return ImGui::DragFloat("Espera (s)", &s.move_wait, 0.1f, 0, 600, "%.1f"); });
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tiempo abierta (puerta) o arriba (plataforma) antes de volver sola. 0: hasta que se use otra vez");
-                if (tipo == G3D_WLD_MOVE_DOOR) {
+                if (tipo == G3D_WLD_MOVE_SLIDE) {
+                    const char* hojas[] = { "Dos hojas, desde el centro", "Una hoja, hacia -x / -z", "Una hoja, hacia +x / +z" };
+                    int h = (s.move & G3D_WLD_MOVE_SLIDE_NEG) && !(s.move & G3D_WLD_MOVE_SLIDE_POS) ? 1 :
+                            (s.move & G3D_WLD_MOVE_SLIDE_POS) && !(s.move & G3D_WLD_MOVE_SLIDE_NEG) ? 2 : 0;
+                    if (ImGui::Combo("Hojas", &h, hojas, 3)) {
+                        apuntar(); s.move &= ~(G3D_WLD_MOVE_SLIDE_NEG | G3D_WLD_MOVE_SLIDE_POS);
+                        if (h == 1) s.move |= G3D_WLD_MOVE_SLIDE_NEG; else if (h == 2) s.move |= G3D_WLD_MOVE_SLIDE_POS;
+                        hecho();
+                    }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Se deslizan a lo largo del lado mas largo del sector");
+                }
+                if (tipo == G3D_WLD_MOVE_DOOR || tipo == G3D_WLD_MOVE_SLIDE) {
                     int g = grafico_puerta(l, S.sel_sector, 0);
                     if (elegir_grafico("Grafico de la puerta", &g, false)) { apuntar(); grafico_puerta(l, S.sel_sector, g); hecho(); }
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("La hoja que baja al cerrar, por las dos caras.\nSi es el de la pared, la puerta cerrada no se distingue");

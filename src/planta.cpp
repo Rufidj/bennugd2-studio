@@ -589,7 +589,7 @@ static void op_quitar_bandera(int b) {
 }
 
 // ---- objetos: modelos, luces, fuego, humo, zonas ----
-static const char* NOMBRE_OBJ[] = { "?", "Modelo", "Luz", "Fuego", "Humo", "Zona" };
+static const char* NOMBRE_OBJ[] = { "?", "Modelo", "Luz", "Fuego", "Humo", "Zona", "Puerta" };
 
 static void op_objeto(double x, double z) {
     G3DWldLayer* l = capa();
@@ -647,6 +647,21 @@ static bool obj_campo(G3DWldObject& o, const std::string& c, const std::vector<s
     else if (c == "solido") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_SOLID : o.flags & ~G3D_WLD_OBJ_SOLID;
     else if (c == "sombra") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_SHADOW : o.flags & ~G3D_WLD_OBJ_SHADOW;
     else if (c == "foco") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_SPOT : o.flags & ~G3D_WLD_OBJ_SPOT;
+    else if (c == "angulo") o.p0 = f;                       // una puerta: cuanto abre (grados)
+    else if (c == "vel") o.p1 = f;                          // grados por segundo
+    else if (c == "bisagra_der") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_HINGE_R : o.flags & ~G3D_WLD_OBJ_HINGE_R;
+    else if (c == "auto") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_AUTO : o.flags & ~G3D_WLD_OBJ_AUTO;
+    else if (c == "una_vez") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_ONCE : o.flags & ~G3D_WLD_OBJ_ONCE;
+    else if (c == "accion") {                               // una zona: nada activar mensaje teleporte
+        const std::string& a = val[0];
+        o.action = a == "activar" ? G3D_WLD_ZONE_START : a == "mensaje" ? G3D_WLD_ZONE_MESSAGE :
+                   a == "teleporte" ? G3D_WLD_ZONE_TELEPORT : (int)f;
+    }
+    else if (c == "objetivo") o.target = (int)f;            // la etiqueta o la bandera
+    else if (c == "texto") {                                // _ = espacio
+        std::string t = val[0]; for (auto& ch : t) if (ch == '_') ch = ' ';
+        snprintf(o.text, sizeof o.text, "%s", t.c_str());
+    }
     else return false;
     return true;
 }
@@ -657,6 +672,7 @@ static int tipo_objeto(const std::string& t) {
     if (t == "fuego") return G3D_WLD_OBJ_FIRE;
     if (t == "humo") return G3D_WLD_OBJ_SMOKE;
     if (t == "zona") return G3D_WLD_OBJ_ZONE;
+    if (t == "puerta") return G3D_WLD_OBJ_DOOR;
     int k = atoi(t.c_str());
     return k >= 1 && k <= G3D_WLD_OBJ_KINDS ? k : 0;
 }
@@ -935,9 +951,13 @@ BEGIN
         IF (zn != last)
             IF (txt) write_delete(txt); txt = 0; END
             IF (zn >= 0)
-                nom = g3d_wld_object_name(zn);
-                IF (nom == "") nom = "zona " + itoa(g3d_wld_object_tag(zn)); END
-                txt = write(0, sw / 2, 24, 4, "- " + nom + " -");
+                IF (g3d_wld_object_action(zn) == G3D_WLD_ZONE_MESSAGE)   // a zone with a message: the message
+                    txt = write(0, sw / 2, sh / 3, 4, g3d_wld_object_text(zn));
+                ELSE
+                    nom = g3d_wld_object_name(zn);
+                    IF (nom == "") nom = "zona " + itoa(g3d_wld_object_tag(zn)); END
+                    txt = write(0, sw / 2, 24, 4, "- " + nom + " -");
+                END
             END
             last = zn;
         END
@@ -1214,7 +1234,7 @@ void rail() {
     btn(ICON_FA_PAINTBRUSH, H_PINTAR, "Pintar", "Clic en un sector o en una pared con el grafico elegido en Texturas");
     btn(ICON_FA_FLAG, H_BANDERA, "Bandera", "Puntos con numero para el juego (salida, enemigos...). G3D_WLD_FLAG_X/Y/Z");
     btn(ICON_FA_CHAIR, H_OBJETO, "Objeto", "Clic: pone un objeto del tipo elegido en Propiedades: un modelo (.glb, .obj, .fbx junto al mapa),\n"
-        "una luz, un fuego, humo o una zona invisible.\nEn el juego, G3D_WLD_OBJECTS(escena) los pone y G3D_WLD_ZONE_AT dice en que zona se esta");
+        "una luz, un fuego, humo, una zona invisible (que al entrar activa una etiqueta, muestra un mensaje o lleva a una bandera)\no una puerta hecha con un modelo que gira sobre una bisagra.\nEn el juego, G3D_WLD_OBJECTS(escena) los pone y G3D_WLD_ZONE_AT dice en que zona se esta");
 }
 
 // ---------------------------------------------------------------------------
@@ -1335,7 +1355,8 @@ static void lienzo() {
             double a = o.yaw * (3.14159265358979 / 180.0), c = std::cos(a), sn = std::sin(a);
             ImVec2 p = a_pant(o.x, o.z);
             static const ImU32 col[] = { IM_COL32(200, 200, 200, 255), IM_COL32(110, 170, 255, 255), IM_COL32(255, 230, 90, 255),
-                                         IM_COL32(255, 130, 40, 255), IM_COL32(170, 170, 170, 255), IM_COL32(200, 120, 255, 255) };
+                                         IM_COL32(255, 130, 40, 255), IM_COL32(170, 170, 170, 255), IM_COL32(200, 120, 255, 255),
+                                         IM_COL32(190, 140, 90, 255) };
             ImU32 cl = sel ? IM_COL32(255, 180, 60, 255) : col[o.kind >= 1 && o.kind <= G3D_WLD_OBJ_KINDS ? o.kind : 0];
             if (o.kind == G3D_WLD_OBJ_ZONE) {                // su caja, girada
                 double hx = (o.sx > 0 ? o.sx : 2.0) * 0.5, hz = (o.sz > 0 ? o.sz : 2.0) * 0.5;
@@ -1347,10 +1368,24 @@ static void lienzo() {
                 dl->AddQuadFilled(q[0], q[1], q[2], q[3], (cl & 0x00FFFFFF) | 0x30000000);
                 dl->AddQuad(q[0], q[1], q[2], q[3], cl, sel ? 2.5f : 1.5f);
             }
+            if (o.kind == G3D_WLD_OBJ_DOOR) {                // la hoja (0,9 m sin su modelo) y el arco por donde abre
+                double hx = (o.flags & G3D_WLD_OBJ_HINGE_R) ? 0.45 : -0.45, fx = -hx, A = (o.p0 != 0 ? o.p0 : 90.0);
+                double es = o.sx > 0 ? o.sx : 1.0;
+                hx *= es; fx *= es;
+                double H[2] = { o.x + hx * c, o.z - hx * sn };
+                dl->AddLine(a_pant(H[0], H[1]), a_pant(o.x + fx * c, o.z - fx * sn), cl, 3.0f);
+                double L = std::fabs(fx - hx);
+                for (int i = 0; i < 12; i++) {
+                    double b0 = (o.yaw + A * i / 12.0) * (3.14159265358979 / 180.0), b1 = (o.yaw + A * (i + 1) / 12.0) * (3.14159265358979 / 180.0);
+                    double d = fx > hx ? 1.0 : -1.0;
+                    dl->AddLine(a_pant(H[0] + d * L * std::cos(b0), H[1] - d * L * std::sin(b0)),
+                                a_pant(H[0] + d * L * std::cos(b1), H[1] - d * L * std::sin(b1)), (cl & 0x00FFFFFF) | 0x80000000, 1.0f);
+                }
+            }
             if (o.kind == G3D_WLD_OBJ_MODEL || (o.kind == G3D_WLD_OBJ_LIGHT && (o.flags & G3D_WLD_OBJ_SPOT)))   // hacia donde mira
                 dl->AddLine(p, a_pant(o.x + 0.6 * sn, o.z + 0.6 * c), cl, 2.0f);
             dl->AddRectFilled(ImVec2(p.x - 5, p.y - 5), ImVec2(p.x + 5, p.y + 5), cl, 2.0f);
-            const char* letra[] = { "?", "M", "L", "F", "H", "Z" };
+            const char* letra[] = { "?", "M", "L", "F", "H", "Z", "P" };
             dl->AddText(ImVec2(p.x - 3.5f, p.y - 7), IM_COL32(0, 0, 0, 255), letra[o.kind >= 1 && o.kind <= G3D_WLD_OBJ_KINDS ? o.kind : 0]);
             if (o.name[0] && S.zoom > 15) dl->AddText(ImVec2(p.x + 7, p.y - 8), IM_COL32(230, 230, 230, 230), o.name);
         }
@@ -1728,11 +1763,12 @@ static void panel_capas() {
 static void editar_objeto(G3DWldObject& o, bool plantilla) {
     auto ed = [&](auto fn) { return plantilla ? fn() : campo(fn); };
     int k = o.kind - 1;
-    if (ed([&] { return ImGui::Combo("Tipo", &k, "Modelo\0Luz\0Fuego\0Humo\0Zona\0"); })) {
+    if (ed([&] { return ImGui::Combo("Tipo", &k, "Modelo\0Luz\0Fuego\0Humo\0Zona\0Puerta (modelo con bisagra)\0"); })) {
         o.kind = k + 1;
         if (plantilla) o.y = o.kind == G3D_WLD_OBJ_LIGHT ? 2.0f : 0.0f;   // una luz, cerca del techo; lo demas, en el suelo
     }
-    if (o.kind == G3D_WLD_OBJ_MODEL) {
+    bool con_modelo = o.kind == G3D_WLD_OBJ_MODEL || o.kind == G3D_WLD_OBJ_DOOR;
+    if (con_modelo) {
         ed([&] { return ImGui::InputText("Archivo", o.path, sizeof o.path); });
         if (ImGui::BeginCombo("##modelos", "Elegir un modelo junto al mapa...")) {
             if (ImGui::IsWindowAppearing()) buscar_modelos();
@@ -1752,17 +1788,40 @@ static void editar_objeto(G3DWldObject& o, bool plantilla) {
         if (ed([&] { return ImGui::DragFloat("z##o", &z, 0.05f); })) o.z = z;
     }
     ed([&] { return ImGui::DragFloat("Altura", &o.y, 0.05f, -50, 50, "%.2f m sobre el suelo"); });
-    if (o.kind == G3D_WLD_OBJ_MODEL || o.kind == G3D_WLD_OBJ_ZONE || (o.kind == G3D_WLD_OBJ_LIGHT && (o.flags & G3D_WLD_OBJ_SPOT)))
+    if (con_modelo || o.kind == G3D_WLD_OBJ_ZONE || (o.kind == G3D_WLD_OBJ_LIGHT && (o.flags & G3D_WLD_OBJ_SPOT)))
         ed([&] { return ImGui::DragFloat("Giro", &o.yaw, 1.0f, -360, 360, "%.0f grados"); });
     if (o.kind == G3D_WLD_OBJ_MODEL || (o.kind == G3D_WLD_OBJ_LIGHT && (o.flags & G3D_WLD_OBJ_SPOT)))
         ed([&] { return ImGui::DragFloat("Cabeceo", &o.pitch, 1.0f, -90, 90, "%.0f grados"); });
-    if (o.kind == G3D_WLD_OBJ_MODEL) {
+    if (con_modelo) {
         ed([&] { return ImGui::DragFloat("Alabeo", &o.roll, 1.0f, -180, 180, "%.0f grados"); });
         ed([&] { return ImGui::DragFloat("Escala", &o.sx, 0.01f, 0, 100, o.sx > 0 ? "%.2f" : "1 (0)"); });
         ed([&] { return ImGui::DragFloat("Escala y", &o.sy, 0.01f, 0, 100, o.sy > 0 ? "%.2f" : "la de arriba"); });
         ed([&] { return ImGui::DragFloat("Escala z", &o.sz, 0.01f, 0, 100, o.sz > 0 ? "%.2f" : "la de arriba"); });
-        bool sol = (o.flags & G3D_WLD_OBJ_SOLID) != 0;
-        if (ImGui::Checkbox("Solido (no se atraviesa)", &sol)) { if (!plantilla) apuntar(); o.flags ^= G3D_WLD_OBJ_SOLID; if (!plantilla) hecho(); }
+        if (o.kind == G3D_WLD_OBJ_MODEL) {
+            bool sol = (o.flags & G3D_WLD_OBJ_SOLID) != 0;
+            if (ImGui::Checkbox("Solido (no se atraviesa)", &sol)) { if (!plantilla) apuntar(); o.flags ^= G3D_WLD_OBJ_SOLID; if (!plantilla) hecho(); }
+        }
+    }
+    auto bandera = [&](const char* txt, int bit, const char* ayuda) {
+        bool b = (o.flags & bit) != 0;
+        if (ImGui::Checkbox(txt, &b)) { if (!plantilla) apuntar(); o.flags ^= bit; if (!plantilla) hecho(); }
+        if (ayuda && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", ayuda);
+    };
+    if (o.kind == G3D_WLD_OBJ_DOOR) {
+        ed([&] { return ImGui::DragFloat("Abre", &o.p0, 1.0f, -180, 180, o.p0 != 0 ? "%.0f grados" : "90 grados"); });
+        ed([&] { return ImGui::DragFloat("Velocidad", &o.p1, 1.0f, 0, 720, o.p1 > 0 ? "%.0f grados/s" : "120 grados/s"); });
+        bandera("Bisagra a la derecha", G3D_WLD_OBJ_HINGE_R, "Gira sobre su borde +x en vez del -x (mirando el modelo de frente)");
+        ImGui::SameLine();
+        bandera("Automatica", G3D_WLD_OBJ_AUTO, "Se abre sola al acercarse y se cierra a los 3 s");
+        ImGui::TextDisabled("E la abre y la cierra; su etiqueta, con G3D_WLD_MOVER_START\no con una zona que la active");
+    }
+    if (o.kind == G3D_WLD_OBJ_ZONE && !plantilla) {
+        int a = o.action;
+        if (ed([&] { return ImGui::Combo("Al entrar", &a, "Nada\0Activar una etiqueta\0Mostrar un mensaje\0Llevar a una bandera\0"); })) o.action = a;
+        if (o.action == G3D_WLD_ZONE_START) ed([&] { return ImGui::InputInt("Etiqueta##acc", &o.target); });
+        if (o.action == G3D_WLD_ZONE_TELEPORT) ed([&] { return ImGui::InputInt("Bandera##acc", &o.target); });
+        if (o.action == G3D_WLD_ZONE_MESSAGE) ed([&] { return ImGui::InputText("Mensaje", o.text, sizeof o.text); });
+        if (o.action) bandera("Solo la primera vez", G3D_WLD_OBJ_ONCE, nullptr);
     }
     if (o.kind == G3D_WLD_OBJ_ZONE) {
         ed([&] { return ImGui::DragFloat("Ancho", &o.sx, 0.05f, 0, 500, o.sx > 0 ? "%.2f m" : "2 m"); });

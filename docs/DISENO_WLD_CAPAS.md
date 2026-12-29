@@ -365,8 +365,47 @@ Limitaciones:
 - **Trampa:** el motor convierte en bombilla toda pieza con emisivo de 0,8 o más (`G3D_AUTO_LIGHTS`). Cientos de
   LED y pantallas así quemaban la imagen en blanco. Los muebles usan menos de 0,8 para brillar sin alumbrar.
 
-Pendiente (6b, 6c): puertas de modelo glTF con bisagra, reglas en las zonas (al entrar: mover una etiqueta, un
-mensaje, teletransportar), sonido y agua.
+### 6.8 Estado (fase 6b, puertas con bisagra y zonas que actúan, 2026-12-29)
+
+- **Puerta** (tipo nuevo de objeto): un modelo que gira sobre una bisagra en su borde izquierdo, o en el derecho
+  con *Bisagra a la derecha*.
+  - `p0` son los grados que abre (0 = 90; negativo = hacia el otro lado) y `p1` los grados por segundo (0 = 120).
+  - La hoja tiene caja de choque, y `G3D_WLD_USE` / `G3D_WLD_USABLE` la abren y la cierran como las puertas de
+    sector. `G3D_WLD_MOVER_START` con su etiqueta también.
+  - *Automática*: se abre sola cuando alguien se acerca a 1,4 m y se cierra a los 3 s.
+  - Nunca se cierra sobre un personaje: si al cerrar lo tocaría, vuelve a abrirse; si al abrir, espera.
+  - Si la puerta tiene etiqueta y una puerta de sector cercana también, gana la más cercana; dentro de una cabina,
+    la cabina.
+- **Zonas que actúan** al entrar un personaje (campo `action`, sin que el juego haga nada):
+  - *Activar* (`G3D_WLD_ZONE_START`): pone en marcha lo que se mueve con la etiqueta `target`.
+  - *Teletransportar* (`G3D_WLD_ZONE_TELEPORT`): lleva al personaje a la bandera número `target`.
+  - *Mensaje* (`G3D_WLD_ZONE_MESSAGE`): el motor no hace nada; el juego lee `G3D_WLD_OBJECT_TEXT`.
+  - *Solo la primera vez* (indicador 32): actúa una vez.
+  - Las zonas saben quién está dentro de cada una, así que actúan al entrar y no en cada fotograma.
+- **Formato:** el registro `OBJS` crece a 308 bytes con acción, objetivo y texto[64]. Los mapas de la fase 6a
+  (236 bytes) se siguen leyendo: cada lista guarda el tamaño de su registro y lo que falta queda a 0.
+- **Editor:**
+  - Tipo *Puerta (modelo con bisagra)*, con *Abre*, *Velocidad*, *Bisagra a la derecha* y *Automática*.
+  - En la zona, el desplegable *Al entrar* con *Etiqueta*, *Bandera* o *Mensaje*, y *Solo la primera vez*.
+  - En planta, la puerta se dibuja con su hoja y el arco por donde abre (letra P).
+  - *Jugar* escribe el mensaje de la zona en el centro.
+  - Guion: tipo `puerta`; campos `angulo`, `vel`, `bisagra_der`, `auto`, `una_vez`,
+    `accion nada|activar|mensaje|teleporte`, `objetivo`, `texto` (`_` = espacio).
+- **Comprobación:**
+  - `tests/test_wld_layers.c` prueba lo siguiente:
+    - la puerta abre a 90° en 1 s y la bisagra queda fija;
+    - no cierra con alguien en el hueco;
+    - una zona teletransporta a su bandera;
+    - otra activa su etiqueta una sola vez.
+  - En `oficina6.wld`:
+    - una puerta de madera en la cocina;
+    - una zona con mensaje ante la sala de servidores;
+    - una zona que abre la corredera de reuniones;
+    - un portal en la azotea que baja a la calle.
+
+    Se ve y funciona en BennuGD3 (Vulkan).
+
+Pendiente (6c): sonido y agua.
 
 ## 7. Herramientas compuestas
 
@@ -405,7 +444,7 @@ antes»**. Así un mapa nuevo abre en un motor más viejo y uno viejo en un moto
 | `  SECT` | suelo, techo (`float`, sobre la elevación), textura de suelo y de techo, etiqueta, losa y su textura (fase 2), movimiento, hasta, velocidad y espera (fase 5) |
 | `  WALL` | v0, v1, delante, detrás, texturas superior, central e inferior, desplazamiento x e y (`float`), etiqueta, indicadores (1 = panel; fase 4) |
 | `  FLAG` | x, z en `double`, número |
-| `  OBJS` | (fase 6; solo si hay) tipo, x, z en `double`, altura, giro, cabeceo, alabeo, escala x y z, r g b, p0, p1, etiqueta, indicadores, nombre[32], ruta[128] (236 bytes) |
+| `  OBJS` | (fase 6; solo si hay) tipo, x, z en `double`, altura, giro, cabeceo, alabeo, escala x y z, r g b, p0, p1, etiqueta, indicadores, nombre[32], ruta[128], acción, objetivo, texto[64] (308 bytes; 6b) |
 | `TEXS` | (fase 4; solo si hay) código, tipo (0 gráfico, 1 imagen, 2 animada), primero, cuántos, fps, opacidad, ruta[128] |
 
 Little endian; `float` y `double` IEEE. Las coordenadas van en `double` para que convertir un mapa de DIV no pierda

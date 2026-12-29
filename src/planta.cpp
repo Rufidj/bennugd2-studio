@@ -763,10 +763,11 @@ static bool obj_campo(G3DWldObject& o, const std::string& c, const std::vector<s
     else if (c == "bisagra_der") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_HINGE_R : o.flags & ~G3D_WLD_OBJ_HINGE_R;
     else if (c == "auto") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_AUTO : o.flags & ~G3D_WLD_OBJ_AUTO;
     else if (c == "una_vez") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_ONCE : o.flags & ~G3D_WLD_OBJ_ONCE;
-    else if (c == "accion") {                               // una zona: nada activar mensaje teleporte
+    else if (c == "mapa") snprintf(o.path, sizeof o.path, "%s", val[0].c_str());   // una salida: el mapa al que lleva
+    else if (c == "accion") {                               // una zona: nada activar mensaje teleporte salida
         const std::string& a = val[0];
         o.action = a == "activar" ? G3D_WLD_ZONE_START : a == "mensaje" ? G3D_WLD_ZONE_MESSAGE :
-                   a == "teleporte" ? G3D_WLD_ZONE_TELEPORT : (int)f;
+                   a == "teleporte" ? G3D_WLD_ZONE_TELEPORT : a == "salida" ? G3D_WLD_ZONE_EXIT : (int)f;
     }
     else if (c == "objetivo") o.target = (int)f;            // la etiqueta o la bandera
     else if (c == "radio") o.p0 = f;                        // un sonido: hasta donde se oye (m)
@@ -873,11 +874,12 @@ static void op_encuadrar() {
 static std::string guion_jugar(bool bgd3) {
     std::string s =
 "// jugar.prg - lo genera el editor (modo Planta) para probar el mapa. Se puede borrar.\n"
-"// W A S D / flechas: andar y girar.  SHIFT: correr.  ESPACIO: saltar.  F: volar.  TAB: siguiente bandera.  E: usar puerta/ascensor (dentro, 0-9: planta).  ESC: salir.\n"
+"// W A S D / flechas: andar y girar.  SHIFT: correr.  ESPACIO: saltar.  F: volar.  TAB: siguiente bandera.  E: usar puerta/ascensor (dentro, 0-9: planta).  K: todas las llaves.  ESC: salir.\n"
 "import \"libmod_gfx\";\nimport \"libmod_input\";\nimport \"libmod_misc\";\nimport \"libmod_sound\";\nimport \"libmod_3d\";\n\n"
 "PROCESS main()\nPRIVATE\n"
 "    int scene; int camera; int sun; int fpg; int level; int player; int sky; int i; int fly; int f_was; int tab_was; int e_was; int cur_flag; int mdx; int mdy; int lift; int panel;\n"
 "    float yaw; float pitch; float px; float py; float pz; float vx; float vz; float walk; float fwd; float side; float sx; float sy; float sz;\n"
+"    int level_ent; int body; int keys; int k_was; string mapa;\n"
 "END\nBEGIN\n"
 "    set_mode(1280, 720, MODE_WINDOW);\n    set_fps(60, 0);\n"
 "    IF (argv[2] != \"-\")   // sin FPG (\"-\"): solo las texturas del propio mapa (PNG, como un mapa de Doom)\n"
@@ -887,8 +889,8 @@ static std::string guion_jugar(bool bgd3) {
 "    scene = g3d_scene_create(\"wld\"); g3d_scene_set_active(scene);\n"
 "    level = g3d_load_wld(argv[1], fpg, 0.025);\n"
 "    IF (level <= 0) say(\"no puedo abrir \" + argv[1]); exit(); END\n"
-"    g3d_model_spawn(scene, level, 0.0, 0.0, 0.0, 0.0, 0.0);\n"
-"    g3d_collider_add_model(level, 0.0, 0.0, 0.0, 1.0);\n"
+"    level_ent = g3d_model_spawn(scene, level, 0.0, 0.0, 0.0, 0.0, 0.0);\n"
+"    body = g3d_collider_add_model(level, 0.0, 0.0, 0.0, 1.0);\n"
 "    g3d_wld_objects(scene);   // sus modelos, luces, fuegos y humo\n"
 "    camera = g3d_camera_create(); g3d_camera_set_active(camera);\n"
 "    g3d_camera_set_fov(camera, 75.0); g3d_camera_set_clip(camera, 0.05, 2000.0);\n"
@@ -910,6 +912,25 @@ static std::string guion_jugar(bool bgd3) {
     if (bgd3) s += "    mouse_set_relative(1);\n";
     s +=
 "    WHILE (NOT key(_ESC))\n"
+"        IF (g3d_wld_leaving())   // una zona de salida: el mapa que dice (de la carpeta de este)\n"
+"            mapa = g3d_wld_next_map();\n"
+"            IF (mapa == \"\") say(\"la salida no dice a que mapa\"); g3d_wld_arrive(0);\n"
+"            ELSE\n"
+"                IF (find(mapa, \"/\") != 0 AND find(mapa, \":\") != 1) mapa = g3d_wld_dir() + mapa; END\n"
+"                IF (find(lcase(mapa), \".wld\") < 0) mapa = mapa + \".wld\"; END\n"
+"                g3d_rigidbody_destroy(body); g3d_model_despawn(level_ent);\n"
+"                g3d_wld_unload(level);   // el mapa de antes, fuera de la memoria\n"
+"                level = g3d_load_wld(mapa, fpg, 0.025);\n"
+"                IF (level <= 0) say(\"no puedo abrir \" + mapa); exit(); END\n"
+"                level_ent = g3d_model_spawn(scene, level, 0.0, 0.0, 0.0, 0.0, 0.0);\n"
+"                body = g3d_collider_add_model(level, 0.0, 0.0, 0.0, 1.0);\n"
+"                g3d_wld_objects(scene);\n"
+"                sky = g3d_wld_sky_texture(fpg); IF (sky > 0) g3d_sky_set_texture(sky); END\n"
+"                g3d_wld_arrive(player);   // en su bandera\n"
+"                px = g3d_char_x(player); py = g3d_char_y(player); pz = g3d_char_z(player);\n"
+"            END\n"
+"        END\n"
+"        IF (key(_K) AND NOT k_was) keys = 7 - keys; g3d_map_keys(keys); say(\"llaves: \" + keys); END\n        k_was = key(_K);\n"
 "        IF (key(_LEFT))  yaw += 2.2; END\n        IF (key(_RIGHT)) yaw -= 2.2; END\n"
 "        IF (key(_UP))    pitch += 1.5; END\n        IF (key(_DOWN))  pitch -= 1.5; END\n";
     if (bgd3) s +=
@@ -1039,7 +1060,7 @@ END
 
 // what E would do there, at the bottom of the screen
 PROCESS pista(int pl, int sw, int sh)
-PRIVATE int kind; int last; int g[5]; int back; int fondo; float u;
+PRIVATE int kind; int last; int g[7]; int back; int fondo; float u; int k;
 BEGIN
     u = sh / 720.0;
     g[0] = write_in_map(0, "E: abrir la puerta", 4);
@@ -1047,6 +1068,7 @@ BEGIN
     g[2] = write_in_map(0, "E: mover la plataforma", 4);
     g[3] = write_in_map(0, "E: llamar al ascensor", 4);
     g[4] = write_in_map(0, "E: siguiente planta   0-9: elegir", 4);
+    g[5] = write_in_map(0, "E: pulsar el interruptor", 4);
     back = map_new(300, 22); map_clear(0, back, rgb(10, 10, 12));
     x = sw / 2; y = sh - 60 * u; z = -100; size = 200 * u;
     fondo = pieza(0, x, y, -99, 100 * u);
@@ -1055,7 +1077,15 @@ BEGIN
     LOOP
         kind = g3d_wld_usable(g3d_char_x(pl), g3d_char_y(pl), g3d_char_z(pl), 1.5);
         IF (kind != last)
-            IF (kind > 0) graph = g[kind - 1]; fondo.graph = back; ELSE graph = 0; fondo.graph = 0; END
+            IF (kind == G3D_WLD_USABLE_LOCKED)                     // a door with a key: which one (K: all keys)
+                k = g3d_map_locked();
+                IF (g[6]) map_unload(0, g[6]); END
+                IF (k & G3D_KEY_RED) g[6] = write_in_map(0, "Hace falta la llave roja   (K: todas las llaves)", 4);
+                ELSEIF (k & G3D_KEY_YELLOW) g[6] = write_in_map(0, "Hace falta la llave amarilla   (K: todas las llaves)", 4);
+                ELSE g[6] = write_in_map(0, "Hace falta la llave azul   (K: todas las llaves)", 4);
+                END
+            END
+            IF (kind > 0 AND kind <= 7) graph = g[kind - 1]; fondo.graph = back; ELSE graph = 0; fondo.graph = 0; END
             last = kind;
         END
         FRAME;
@@ -1351,6 +1381,8 @@ static void guion_paso() {
             else if (pal[2] == "auto") sc.move = val != 0 ? sc.move | G3D_WLD_MOVE_AUTO : sc.move & ~G3D_WLD_MOVE_AUTO;
             else if (pal[2] == "hasta") sc.move_to = val; else if (pal[2] == "vel") sc.move_speed = val;
             else if (pal[2] == "espera") sc.move_wait = val;
+            else if (pal[2] == "llave")            // nada | azul | amarilla | roja: la que pide la puerta
+                sc.key = pal[3] == "azul" ? G3D_WLD_KEY_BLUE : pal[3] == "amarilla" ? G3D_WLD_KEY_YELLOW : pal[3] == "roja" ? G3D_WLD_KEY_RED : 0;
             else if (pal[2] == "liquido") {        // nada | agua | lava | acido
                 sc.liquid = pal[3] == "agua" ? G3D_WLD_LIQUID_WATER : pal[3] == "lava" ? G3D_WLD_LIQUID_LAVA :
                             pal[3] == "acido" ? G3D_WLD_LIQUID_ACID : 0;
@@ -2162,9 +2194,16 @@ static void editar_objeto(G3DWldObject& o, bool plantilla) {
     }
     if (o.kind == G3D_WLD_OBJ_ZONE && !plantilla) {
         int a = o.action;
-        if (ed([&] { return ImGui::Combo("Al entrar", &a, "Nada\0Activar una etiqueta\0Mostrar un mensaje\0Llevar a una bandera\0"); })) o.action = a;
+        if (ed([&] { return ImGui::Combo("Al entrar", &a, "Nada\0Activar una etiqueta\0Mostrar un mensaje\0Llevar a una bandera\0Ir a otro mapa\0"); })) o.action = a;
         if (o.action == G3D_WLD_ZONE_START) ed([&] { return ImGui::InputInt("Etiqueta##acc", &o.target); });
         if (o.action == G3D_WLD_ZONE_TELEPORT) ed([&] { return ImGui::InputInt("Bandera##acc", &o.target); });
+        if (o.action == G3D_WLD_ZONE_EXIT) {
+            ed([&] { return ImGui::InputText("Mapa##acc", o.path, sizeof o.path); });
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Otro .wld de la carpeta de este (nivel2.wld). Vacio: lo decide el juego\n"
+                                                          "(G3D_WLD_LEAVING). En el juego: G3D_WLD_NEXT_MAP y G3D_WLD_ARRIVE");
+            ed([&] { return ImGui::InputInt("Bandera de llegada##acc", &o.target); });
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Donde aparece en el mapa nuevo (0: la de inicio)");
+        }
         if (o.action == G3D_WLD_ZONE_MESSAGE) ed([&] { return ImGui::InputText("Mensaje", o.text, sizeof o.text); });
         if (o.action) bandera("Solo la primera vez", G3D_WLD_OBJ_ONCE, nullptr);
     }
@@ -2237,6 +2276,15 @@ static void panel_propiedades() {
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: la de siempre (2 m/s)");
                 campo([&] { return ImGui::DragFloat("Espera (s)", &s.move_wait, 0.1f, 0, 600, "%.1f"); });
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tiempo abierta (puerta) o arriba (plataforma) antes de volver sola. 0: hasta que se use otra vez");
+                if (tipo == G3D_WLD_MOVE_DOOR || tipo == G3D_WLD_MOVE_SLIDE) {
+                    const char* llaves[] = { "Ninguna", "Azul", "Amarilla", "Roja" };
+                    int ll = s.key & G3D_WLD_KEY_RED ? 3 : s.key & G3D_WLD_KEY_YELLOW ? 2 : s.key & G3D_WLD_KEY_BLUE ? 1 : 0;
+                    if (ImGui::Combo("Llave", &ll, llaves, 4)) {
+                        apuntar(); s.key = ll == 1 ? G3D_WLD_KEY_BLUE : ll == 2 ? G3D_WLD_KEY_YELLOW : ll == 3 ? G3D_WLD_KEY_RED : 0; hecho();
+                    }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("No se abre sin esa llave. El juego dice cuales tiene: G3D_MAP_KEYS\n"
+                                                                  "(G3D_KEY_BLUE | G3D_KEY_YELLOW | G3D_KEY_RED); G3D_MAP_LOCKED: cual le falto");
+                }
                 if (tipo == G3D_WLD_MOVE_SLIDE) {
                     const char* hojas[] = { "Dos hojas, desde el centro", "Una hoja, hacia -x / -z", "Una hoja, hacia +x / +z" };
                     int h = (s.move & G3D_WLD_MOVE_SLIDE_NEG) && !(s.move & G3D_WLD_MOVE_SLIDE_POS) ? 1 :

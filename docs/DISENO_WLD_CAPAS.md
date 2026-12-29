@@ -405,7 +405,134 @@ Limitaciones:
 
     Se ve y funciona en BennuGD3 (Vulkan).
 
-Pendiente (6c): sonido y agua.
+### 6.9 Estado (fase 6c, líquidos y sonido, 2026-12-29)
+
+- **Líquidos** (por sector: `liquid` y `liquid_h`, la superficie sobre la elevación de la capa):
+  - Tipos: agua, lava y ácido. Una piscina es un sector con el suelo más bajo que el de al lado y el líquido hasta
+    cerca del borde.
+  - Se dibujan con las zonas de fluido del motor, cada una con su estilo:
+    - agua y ácido transparentes y con ondas;
+    - lava opaca y brillante, con luces naranjas por encima cada 4 m.
+  - Las zonas de fluido ahora tienen tipo y dueño propios, así que el mapa quita solo las suyas
+    (`g3d_fluid_clear_owner`). También se miran por sus triángulos (una piscina en L) y tienen fondo: bajo el suelo
+    de la piscina no se «bucea».
+  - Los personajes nadan solos (`G3D_CHAR_SET_WATER`) en agua y ácido que los cubre hasta el pecho. Salen nadando
+    hasta unos escalones o saltando (en el agua, el salto es una brazada hacia arriba).
+  - Un sector que se mueve no lleva líquido.
+  - El juego pregunta `G3D_WLD_LIQUID_AT` para hacer daño en la lava o el ácido.
+- **Sonido** (objeto *Sonido*: un `.wav` o `.ogg` junto al mapa). El motor no tiene audio: calcula y el juego toca
+  con `libmod_sound`.
+  - `G3D_WLD_SOUND_GAIN` combina el volumen, la distancia (nada más allá de su radio, 15 m por defecto) y lo que hay
+    en medio:
+    - cada pared o puerta cerrada deja pasar el 45 %;
+    - el cristal, el 60 %;
+    - cada planta de diferencia, el 30 %.
+  - `_PAN` da la posición respecto a la cámara; el renderizador fija la escucha en cada fotograma.
+  - Con *En bucle* suena siempre (etiqueta 0) o mientras se mueve lo que tiene su etiqueta (`_ACTIVE`).
+  - Sin bucle, suena una vez cada vez que empieza a moverse algo con su etiqueta o una zona la activa
+    (`G3D_WLD_SOUND_NEXT`), o cuando el juego la pide (`_PLAY`).
+  - `G3D_WLD_OBJECT_PATH` da la ruta del archivo junto al mapa.
+- **Formato:** `SECT` pasa a 52 bytes (líquido y superficie). Los mapas anteriores se leen igual.
+- **Editor:**
+  - En el panel del sector, *Líquido* y *Superficie*. En planta, el sector toma el color de su líquido.
+  - El tipo de objeto *Sonido*, con un desplegable de los `.wav` y `.ogg` junto al mapa, *Se oye hasta*, *Volumen* y
+    *En bucle*. En planta lleva la letra S y el círculo de hasta dónde se oye.
+  - Guion:
+    - sector: `prop x z liquido agua|lava|acido` y `prop x z nivel 0.8`;
+    - objeto: tipo `sonido` con los campos `radio`, `volumen` y `bucle`.
+  - *Jugar*:
+    - toca los sonidos (procesos `sonidos` y `sonido_ajusta`), avisa en la lava o el ácido y da brazadas;
+    - el mapa temporal lleva la ruta entera de modelos y sonidos. Antes los modelos no cargaban en *Jugar*, porque
+      buscaban junto al mapa temporal.
+- **Comprobación:**
+  - `tests/test_wld_layers.c` prueba lo siguiente:
+    - el líquido pasa por el archivo;
+    - `liquid_at` dentro, encima y al lado;
+    - un personaje en el agua flota hasta la superficie y deja de nadar al salir;
+    - el volumen y la panorámica;
+    - dos paredes dejan 0,45²;
+    - el sonido único al moverse la puerta de su etiqueta y el bucle mientras se mueve.
+  - En `oficina6.wld` hay una piscina de 2 m con escalones y un foso de lava en la plaza, y ocho sonidos
+    (`oficina6_src/sonidos.py` los sintetiza en `sonidos/`):
+    - servidores, fuente, hoguera y lava;
+    - la puerta de la cocina y la corredera;
+    - el motor y la campana del ascensor.
+
+    En BennuGD3 (Vulkan) se ve el agua (también desde dentro) y la lava, y los volúmenes cambian como deben.
+
+### 6.10 Mapas de Doom (importador de WAD, 2026-12-29)
+
+- `G3D_LOAD_WAD(iwad, pwad, mapa)` carga un mapa de Doom o Doom II (y de un añadido) como un `.wld` con capas en
+  memoria, y `G3D_WAD_CONVERT` lo guarda en disco con sus gráficos en PNG (`<destino>_tex/`) para abrirlo en el
+  editor. El núcleo está en `libmod_3d_wad.c`, sin bibliotecas: lee el WAD, compone las texturas (con sus agujeros)
+  y escribe PNG sin comprimir.
+- **Qué pasa a qué** (1 unidad = 1/32 m; el plano se refleja en x para que no se vea espejado):
+  - sector → sector de la única capa, con su luz (`bright`) y cielo abierto donde el techo es `F_SKY`;
+  - suelos de agua, nukage, slime y lava → el líquido correspondiente, con el suelo 0,3 m más bajo;
+  - línea → pared con los gráficos de su lado derecho y, si los tiene, los del izquierdo (`btop/bmid/bbot`), con
+    los anclajes de Doom (superior colgado del techo bajo salvo *upper unpegged*; *lower unpegged*);
+  - una textura central entre dos sectores es una reja que se dibuja una vez (`PANE_ONCE`);
+  - puertas manuales → el sector de detrás es una puerta; puertas, ascensores y suelos por etiqueta → sectores que
+    se mueven, activados por interruptores (paredes `SWITCH`, `ONCE` para S1) o por zonas a lo largo de las
+    líneas que se pisan;
+  - teletransportes → zonas hacia las banderas 1000+; salidas → zonas con el nombre `salida`;
+  - cosas: salidas de jugador (banderas 1-4 y 0), deathmatch (11+), lámparas, velas y antorchas (luces y fuegos).
+    Monstruos y objetos se quedan fuera.
+- **Motor:** `G3D_WLD_USE` pulsa interruptores (`G3D_WLD_USABLE_SWITCH`); cada pared puede tener los gráficos de su
+  otra cara; la luz de cada sala sale de su `bright`; el cielo puede ser una imagen del mapa (`TEXS`).
+- **Formato:** `SECT` pasa a 56 bytes (`bright`) y `WALL` a 64 (gráficos y desplazamiento de la otra cara). Los
+  mapas anteriores se leen igual.
+- **Demo:** `demo_wld.prg` acepta `doom2.wad [añadido.wad] [MAP01]` (el tipo de cada argumento sale de su
+  extensión); con un WAD pone ambiente oscuro, escalones de 0,76 m y ojos a 1,28 m.
+- **Comprobación:**
+  - `tests/test_wad.c` crea un WAD pequeño y comprueba alturas, puertas, líquido, banderas, zonas, texturas con
+    agujeros y el PNG exportado;
+  - con `G3D_TEST_WAD=doom2.wad` convierte y construye todos sus mapas: los 32 de Doom II, los 27 de doom.wad y los
+    de ACHERON, CRAP115 y FAVA (estos con doom.wad: ninguna textura perdida).
+  - En BennuGD3 se ven bien MAP01 de Doom II y E1M1 de FAVA.
+  - Los WAD comerciales y lo que se extrae de ellos no se suben a ningún repositorio.
+
+### 6.11 Estado (fase 7, rampas, y lo de Doom en el editor, 2026-12-29)
+
+- **Rampas** (por sector: `slope`, `slope_dir`, `floor_to`, `ceil_to`):
+  - El suelo y/o el techo pasan a ser un plano. En el extremo de atrás del sector (según `slope_dir`, en grados:
+    0 = +z, 90 = +x) están a `floor_h` / `ceil_h`, y en el de delante a `floor_to` / `ceil_to`.
+  - No se guarda ninguna pared ni ningún punto de referencia: el plano se calcula con los puntos del sector, así que
+    editar el sector no rompe nada.
+  - Cada pared toma las alturas en sus dos extremos. Donde una rampa cruza el suelo de al lado, el escalón cambia de
+    lado a mitad de pared y se dibuja solo la parte que toca (un triángulo). Las texturas siguen la pendiente.
+  - Las consultas (`G3D_WLD_FLOOR_AT`, `_CEIL_AT`, `_HEIGHTS`, banderas y objetos sobre el suelo) dan la altura en
+    el punto. La colisión sale sola de la malla.
+  - Un sector que se mueve no lleva rampa.
+  - Partir un sector con rampa deja la rampa en cada mitad, cada una de punta a punta: hay que ajustarlas.
+- **Editor, panel del sector:**
+  - *Rampa* (plano, suelo, techo o los dos), *Hacia* (grados, con botones +z +x -z -x), *Suelo al final* y
+    *Techo al final*.
+  - *Ajustar a los vecinos*: el suelo de atrás a la altura del sector que toca ese extremo y el de delante a la del
+    otro, para unirlos sin escalón.
+  - En la planta, una flecha amarilla indica hacia dónde sube.
+  - *Luz de la sala* (`bright`).
+- **Editor, panel de la pared:**
+  - *Interruptor* y *Solo una vez* (pone en marcha su etiqueta).
+  - *La otra cara*: los gráficos y el desplazamiento vistos desde el sector de detrás.
+  - *Cómo se colocan los gráficos*: los anclajes de Doom (arriba colgado del techo bajo, abajo alineado con el techo,
+    central apoyado en el suelo, panel una sola vez).
+- **Guion:**
+  - `prop x z rampa grados suelo_al_final [techo_al_final]`, `prop x z rampa no`, `prop x z rampa_ajustar`,
+    `prop x z luz 0.5`;
+  - `pared x z interruptor etiqueta [una]`, `pared x z tag n`, `pared x z central|arriba|abajo|bcentral|barriba|babajo codigo`.
+- **Formato:** `SECT` pasa a 72 bytes. Los mapas anteriores se leen igual.
+- **Comprobación:**
+  - `tests/test_wld_layers.c` (bloque *ramps*): sin escalón en los extremos, la pendiente y la normal del suelo, el
+    escalón lateral que cambia de lado a mitad, las consultas con altura, la dirección contraria y que un sector que
+    se mueve se queda plano. `test_wld_format` guarda y lee la rampa.
+  - `oficina7.wld` (`oficina7_src/oficina7.py`) añade a oficina6, en la plaza:
+    - una rampa hasta una terraza cubierta a 1,5 m, con el techo en pendiente y poca luz;
+    - una puerta arriba que abre un interruptor en un pilar al pie de la rampa;
+    - la sala de servidores más oscura.
+
+    En BennuGD3 el personaje sube la rampa (a mitad está a 0,9 m, en el suelo), el interruptor abre la puerta y la
+    pared lateral de la rampa es el triángulo justo.
 
 ## 7. Herramientas compuestas
 
@@ -441,8 +568,8 @@ antes»**. Así un mapa nuevo abre en un motor más viejo y uno viejo en un moto
 | `CAPA` | una por capa, hecha a su vez de bloques: |
 | `  HEAD` | 1 registro: nombre[32], elevación |
 | `  VERT` | x, z en `double` (metros) |
-| `  SECT` | suelo, techo (`float`, sobre la elevación), textura de suelo y de techo, etiqueta, losa y su textura (fase 2), movimiento, hasta, velocidad y espera (fase 5) |
-| `  WALL` | v0, v1, delante, detrás, texturas superior, central e inferior, desplazamiento x e y (`float`), etiqueta, indicadores (1 = panel; fase 4) |
+| `  SECT` | suelo, techo (`float`, sobre la elevación), textura de suelo y de techo, etiqueta, losa y su textura (fase 2), movimiento, hasta, velocidad y espera (fase 5), líquido y su superficie (fase 6c), luz (Doom), rampa: tipo, dirección, suelo y techo al final (fase 7; 72 bytes) |
+| `  WALL` | v0, v1, delante, detrás, texturas superior, central e inferior, desplazamiento x e y (`float`), etiqueta, indicadores (1 = panel; fase 4), gráficos superior, central e inferior y desplazamiento de la otra cara (Doom; 64 bytes) |
 | `  FLAG` | x, z en `double`, número |
 | `  OBJS` | (fase 6; solo si hay) tipo, x, z en `double`, altura, giro, cabeceo, alabeo, escala x y z, r g b, p0, p1, etiqueta, indicadores, nombre[32], ruta[128], acción, objetivo, texto[64] (308 bytes; 6b) |
 | `TEXS` | (fase 4; solo si hay) código, tipo (0 gráfico, 1 imagen, 2 animada), primero, cuántos, fps, opacidad, ruta[128] |
@@ -480,7 +607,7 @@ Cada fase termina con algo que se puede comprobar:
 | 4 | escaleras, huecos, cristales, texturas animadas | edificio con escalera y ventanas |
 | 5 | puertas y ascensores (cuerpos cinemáticos, personaje sobre plataformas) | puerta y ascensor entre plantas, en juego |
 | 6 | objetos del motor dentro del mapa (modelos, luces, agua, fuego, zonas, reglas) | mapa con objetos y reglas cargado desde el juego |
-| 7 | pendientes (rampas) | rampa entre dos plantas |
+| 7 | pendientes (rampas) — hecha 2026-12-29 | rampa hasta una terraza (oficina7) |
 
 ## 11. Decisiones (tomadas el 2026-12-28)
 

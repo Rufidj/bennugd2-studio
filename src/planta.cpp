@@ -18,6 +18,9 @@
 #include "libmod_3d_wld.h"
 #include "libmod_3d_wldedit.h"
 #include "libmod_3d_texture.h"
+extern "C" {
+#include "libmod_3d_water.h"
+}
 #include <vector>
 #include <map>
 #include <string>
@@ -64,6 +67,7 @@ struct Estado {
     int sel_objeto = -1, arrastra_o = -1;   // objeto elegido / que se arrastra
     G3DWldObject obj_nuevo = { G3D_WLD_OBJ_LIGHT, 0, 0, 2.0f };   // lo que pone la herramienta Objeto (una luz cerca del techo)
     std::vector<std::string> modelos; // modelos junto al mapa (para elegir)
+    std::vector<std::string> sonidos; // sonidos (.wav .ogg) junto al mapa
     double arr_x = 0, arr_z = 0;      // donde va el arrastre
     bool uniendo = false;             // "Unir con..." espera el clic en el otro sector
     std::vector<double> trazo;        // puntos del sector que se esta dibujando (x, z)
@@ -260,6 +264,7 @@ static bool cargar_fpg(const std::string& ruta) {
 // ---------------------------------------------------------------------------
 static void quitar_3d() {
     g3d_wld_objects_clear();
+    g3d_fluid_clear_owner(G3D_FLUID_OWNER_WLD);           // el agua y la lava del mapa
     if (S.ent >= 0) { g3d_entity_impl_destroy_tree(S.ent, 1); S.ent = -1; }
     if (S.modelo) { g3d_model_free(S.modelo); S.modelo = nullptr; }
 }
@@ -589,7 +594,7 @@ static void op_quitar_bandera(int b) {
 }
 
 // ---- objetos: modelos, luces, fuego, humo, zonas ----
-static const char* NOMBRE_OBJ[] = { "?", "Modelo", "Luz", "Fuego", "Humo", "Zona", "Puerta" };
+static const char* NOMBRE_OBJ[] = { "?", "Modelo", "Luz", "Fuego", "Humo", "Zona", "Puerta", "Sonido" };
 
 static void op_objeto(double x, double z) {
     G3DWldLayer* l = capa();
@@ -608,9 +613,10 @@ static void op_quitar_objeto(int i) {
     hecho(); S.sel_objeto = -1;
 }
 
-/* los modelos que hay junto al mapa, con su ruta relativa a el */
-static void buscar_modelos() {
-    S.modelos.clear();
+/* los modelos (o los sonidos) que hay junto al mapa, con su ruta relativa a el */
+static void buscar_modelos(bool sonidos = false) {
+    std::vector<std::string>& lista = sonidos ? S.sonidos : S.modelos;
+    lista.clear();
     std::error_code ec;
     fs::path d = dir_del_mapa();
     int n = 0;
@@ -620,10 +626,10 @@ static void buscar_modelos() {
         if (!it->is_regular_file(ec)) continue;
         std::string e = it->path().extension().string();
         for (auto& c : e) c = (char)tolower((unsigned char)c);
-        if (e == ".glb" || e == ".gltf" || e == ".obj" || e == ".fbx")
-            S.modelos.push_back(fs::relative(it->path(), d, ec).generic_string());
+        bool vale = sonidos ? (e == ".wav" || e == ".ogg") : (e == ".glb" || e == ".gltf" || e == ".obj" || e == ".fbx");
+        if (vale) lista.push_back(fs::relative(it->path(), d, ec).generic_string());
     }
-    std::sort(S.modelos.begin(), S.modelos.end());
+    std::sort(lista.begin(), lista.end());
 }
 
 /* un campo de un objeto, por su nombre (las ordenes del guion) */
@@ -658,6 +664,9 @@ static bool obj_campo(G3DWldObject& o, const std::string& c, const std::vector<s
                    a == "teleporte" ? G3D_WLD_ZONE_TELEPORT : (int)f;
     }
     else if (c == "objetivo") o.target = (int)f;            // la etiqueta o la bandera
+    else if (c == "radio") o.p0 = f;                        // un sonido: hasta donde se oye (m)
+    else if (c == "volumen") o.p1 = f;                      // 0..1
+    else if (c == "bucle") o.flags = f != 0 ? o.flags | G3D_WLD_OBJ_LOOP : o.flags & ~G3D_WLD_OBJ_LOOP;
     else if (c == "texto") {                                // _ = espacio
         std::string t = val[0]; for (auto& ch : t) if (ch == '_') ch = ' ';
         snprintf(o.text, sizeof o.text, "%s", t.c_str());
@@ -673,6 +682,7 @@ static int tipo_objeto(const std::string& t) {
     if (t == "humo") return G3D_WLD_OBJ_SMOKE;
     if (t == "zona") return G3D_WLD_OBJ_ZONE;
     if (t == "puerta") return G3D_WLD_OBJ_DOOR;
+    if (t == "sonido") return G3D_WLD_OBJ_SOUND;
     int k = atoi(t.c_str());
     return k >= 1 && k <= G3D_WLD_OBJ_KINDS ? k : 0;
 }
@@ -759,7 +769,7 @@ static std::string guion_jugar(bool bgd3) {
     std::string s =
 "// jugar.prg - lo genera el editor (modo Planta) para probar el mapa. Se puede borrar.\n"
 "// W A S D / flechas: andar y girar.  SHIFT: correr.  ESPACIO: saltar.  F: volar.  TAB: siguiente bandera.  E: usar puerta/ascensor (dentro, 0-9: planta).  ESC: salir.\n"
-"import \"libmod_gfx\";\nimport \"libmod_input\";\nimport \"libmod_misc\";\nimport \"libmod_3d\";\n\n"
+"import \"libmod_gfx\";\nimport \"libmod_input\";\nimport \"libmod_misc\";\nimport \"libmod_sound\";\nimport \"libmod_3d\";\n\n"
 "PROCESS main()\nPRIVATE\n"
 "    int scene; int camera; int sun; int fpg; int level; int player; int sky; int i; int fly; int f_was; int tab_was; int e_was; int cur_flag; int mdx; int mdy; int lift; int panel;\n"
 "    float yaw; float pitch; float px; float py; float pz; float vx; float vz; float walk; float fwd; float side; float sx; float sy; float sz;\n"
@@ -787,7 +797,9 @@ static std::string guion_jugar(bool bgd3) {
 "    IF (py < -1000.0) py = sy; END\n"
 "    player = g3d_char_create(px, py + 0.05, pz, 0.30, 1.75);\n"
 "    pista(player, 1280, 720);\n"
-"    zona(player, 1280, 720);\n";
+"    zona(player, 1280, 720);\n"
+"    liquido(player, 1280, 720);\n"
+"    sonidos();\n";
     if (bgd3) s += "    mouse_set_relative(1);\n";
     s +=
 "    WHILE (NOT key(_ESC))\n"
@@ -824,6 +836,7 @@ static std::string guion_jugar(bool bgd3) {
 "        ELSE\n"
 "            g3d_char_move(player, vx, vz);\n"
 "            IF (key(_SPACE) AND g3d_char_grounded(player)) g3d_char_jump(player, 5.0); END\n"
+"            IF (key(_SPACE) AND nadando(px, py, pz)) g3d_char_jump(player, 2.5); END   // en el agua: brazada hacia arriba\n"
 "            g3d_char_update(player, 1.0 / 60.0);\n"
 "            px = g3d_char_x(player); py = g3d_char_y(player); pz = g3d_char_z(player);\n"
 "        END\n"
@@ -941,6 +954,70 @@ BEGIN
         FRAME;
     END
 END
+// ---- liquids: in water or acid you swim (the engine does it); lava and acid say so ---------------------------
+FUNCTION nadando(float fx, float fy, float fz)
+PRIVATE int k;
+BEGIN
+    k = g3d_wld_liquid_at(fx, fy + 0.9, fz);
+    return k == G3D_WLD_LIQUID_WATER OR k == G3D_WLD_LIQUID_ACID;
+END
+
+PROCESS liquido(int pl, int sw, int sh)
+PRIVATE int k; int last; int txt;
+BEGIN
+    last = 0;
+    LOOP
+        k = g3d_wld_liquid_at(g3d_char_x(pl), g3d_char_y(pl) + 0.1, g3d_char_z(pl));
+        IF (k != last)
+            IF (txt) write_delete(txt); txt = 0; END
+            IF (k == G3D_WLD_LIQUID_LAVA) txt = write(0, sw / 2, sh - 120, 4, "LAVA: te quemas"); END
+            IF (k == G3D_WLD_LIQUID_ACID) txt = write(0, sw / 2, sh - 120, 4, "ACIDO: te quemas"); END
+            last = k;
+        END
+        FRAME;
+    END
+END
+
+// ---- the sounds of the map: the engine says how loud (G3D_WLD_SOUND_GAIN) and where (_PAN), here they play -----
+FUNCTION sonido_ajusta(int ch, int i)
+PRIVATE float pn;
+BEGIN
+    pn = g3d_wld_sound_pan(i);
+    channel_set_volume(ch, g3d_wld_sound_gain(i) * 128.0);
+    IF (pn < 0.0) set_panning(ch, 255, (1.0 + pn) * 255.0); ELSE set_panning(ch, (1.0 - pn) * 255.0, 255); END
+    return 0;
+END
+
+PROCESS sonidos()
+PRIVATE int n; int i; int k; int snd[255]; int lch[255]; int och[255];
+BEGIN
+    n = g3d_wld_object_count(); IF (n > 256) n = 256; END
+    FOR (i = 0; i < n; i++)
+        lch[i] = -1; och[i] = -1; snd[i] = 0;
+        IF (g3d_wld_object_kind(i) == G3D_WLD_OBJ_SOUND) snd[i] = sound_load(g3d_wld_object_path(i)); END
+    END
+    LOOP
+        k = g3d_wld_sound_next();                       // once: something with its tag started to move
+        WHILE (k >= 0)
+            IF (k < n AND snd[k]) och[k] = sound_play(snd[k], 0); IF (och[k] >= 0) sonido_ajusta(och[k], k); END END
+            k = g3d_wld_sound_next();
+        END
+        FOR (i = 0; i < n; i++)
+            IF (NOT snd[i]) CONTINUE; END
+            IF (g3d_wld_sound_active(i) AND g3d_wld_sound_gain(i) > 0.005)   // loops: while they sound
+                IF (lch[i] < 0) lch[i] = sound_play(snd[i], -1); END
+                IF (lch[i] >= 0) sonido_ajusta(lch[i], i); END
+            ELSE
+                IF (lch[i] >= 0) sound_stop(lch[i]); lch[i] = -1; END
+            END
+            IF (och[i] >= 0)
+                IF (sound_is_playing(och[i])) sonido_ajusta(och[i], i); ELSE och[i] = -1; END
+            END
+        END
+        FRAME;
+    END
+END
+
 // ---- the zone of the map the player is in (G3D_WLD_ZONE_AT): its name at the top ----------------------------
 PROCESS zona(int pl, int sw, int sh)
 PRIVATE int zn; int last; int txt; string nom;
@@ -979,7 +1056,24 @@ static void jugar(bool bgd3, double x, double y, double z, double yaw) {
     fs::path dir = fs::temp_directory_path(ec) / "editor3d_planta";
     fs::create_directories(dir, ec);
     std::string mapa = (dir / "mapa.wld").generic_string();
-    if (!g3d_wldmap_save(S.map, mapa.c_str())) { log("[Planta] no pude escribir " + mapa); return; }
+    /* los archivos de los objetos (modelos, sonidos) estan junto al mapa de verdad: en la copia van con su ruta entera */
+    std::vector<std::pair<char*, std::string>> rutas;
+    for (int li = 0; li < S.map->nlayer; li++)
+        for (int k = 0; k < S.map->layer[li].nobj; k++) {
+            G3DWldObject& o = S.map->layer[li].obj[k];
+            if (!o.path[0] || fs::path(o.path).is_absolute()) continue;
+            std::string a = (fs::path(dir_del_mapa()) / o.path).generic_string();
+            if (a.size() >= sizeof o.path) {             // no cabe: el archivo va con el mapa
+                fs::path b = dir / o.path; fs::create_directories(b.parent_path(), ec);
+                fs::copy_file(a, b, fs::copy_options::overwrite_existing, ec);
+                continue;
+            }
+            rutas.push_back({ o.path, o.path });
+            snprintf(o.path, sizeof o.path, "%s", a.c_str());
+        }
+    bool guardado = g3d_wldmap_save(S.map, mapa.c_str());
+    for (auto& r : rutas) snprintf(r.first, sizeof(((G3DWldObject*)0)->path), "%s", r.second.c_str());
+    if (!guardado) { log("[Planta] no pude escribir " + mapa); return; }
     for (int i = 0; i < S.map->ntex; i++) {         // las imagenes con ruta relativa van con el mapa
         const G3DWldTex& t = S.map->tex[i];
         if (t.kind != G3D_WLD_TEX_PNG || !t.path[0] || fs::path(t.path).is_absolute()) continue;
@@ -1044,6 +1138,55 @@ static void jugar_aqui(bool bgd3) {
 //  Guion de pruebas: EDITOR_PLANTA_GUION=archivo (una orden por linea)
 //  Hace lo mismo que el raton y los paneles, para probar sin manos.
 // ---------------------------------------------------------------------------
+// ---- rampas -------------------------------------------------------------------------------------------------
+// hasta donde llega un sector hacia atras (lo) y hacia delante (hi) en la direccion dir (grados; 0 = +z, 90 = +x)
+static bool sector_rango(const G3DWldLayer* l, int sc, float dir, double* lo, double* hi) {
+    double a = dir * M_PI / 180.0, ux = std::sin(a), uz = std::cos(a);
+    *lo = 1e30; *hi = -1e30;
+    for (int k = 0; k < l->nwall; k++) {
+        const G3DWldWall& w = l->wall[k];
+        if ((w.front != sc && w.back != sc) || w.v0 < 0 || w.v0 >= l->nvert || w.v1 < 0 || w.v1 >= l->nvert) continue;
+        for (int t = 0; t < 2; t++) {
+            const G3DWldVertex& v = l->vert[t ? w.v1 : w.v0];
+            double d = v.x * ux + v.z * uz;
+            *lo = std::min(*lo, d); *hi = std::max(*hi, d);
+        }
+    }
+    return *hi - *lo > 1e-6;
+}
+// la altura del suelo de un sector en un punto (con su rampa, como la construye el motor)
+static double suelo_en(const G3DWldLayer* l, int sc, double x, double z) {
+    const G3DWldSector& s = l->sector[sc];
+    double lo, hi;
+    if (!(s.slope & G3D_WLD_SLOPE_FLOOR) || (s.move & G3D_WLD_MOVE_KIND) || !sector_rango(l, sc, s.slope_dir, &lo, &hi)) return s.floor_h;
+    double a = s.slope_dir * M_PI / 180.0, d = x * std::sin(a) + z * std::cos(a);
+    return s.floor_h + (s.floor_to - s.floor_h) * (d - lo) / (hi - lo);
+}
+// el suelo de la rampa empieza a la altura del sector que toca su extremo de atras y acaba a la del de delante
+static bool rampa_ajustar(G3DWldLayer* l, int sc) {
+    if (!l || sc < 0 || sc >= l->nsector) return false;
+    G3DWldSector& s = l->sector[sc];
+    double lo, hi;
+    if (!sector_rango(l, sc, s.slope_dir, &lo, &hi)) return false;
+    double a = s.slope_dir * M_PI / 180.0, ux = std::sin(a), uz = std::cos(a), eps = std::max(0.02, (hi - lo) * 0.01);
+    int atras = -1, delante = -1; double ha = 0, hd = 0;
+    for (int k = 0; k < l->nwall; k++) {
+        const G3DWldWall& w = l->wall[k];
+        if ((w.front != sc && w.back != sc) || w.front < 0 || w.back < 0 || w.front == w.back) continue;
+        int otro = w.front == sc ? w.back : w.front;
+        const G3DWldVertex &p = l->vert[w.v0], &q = l->vert[w.v1];
+        double dp = p.x * ux + p.z * uz, dq = q.x * ux + q.z * uz, mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2;
+        if (std::fabs(dp - lo) < eps && std::fabs(dq - lo) < eps && atras < 0) { atras = otro; ha = suelo_en(l, otro, mx, mz); }
+        if (std::fabs(dp - hi) < eps && std::fabs(dq - hi) < eps && delante < 0) { delante = otro; hd = suelo_en(l, otro, mx, mz); }
+    }
+    if (atras < 0 && delante < 0) { log("Rampa: no hay sectores en sus extremos (en esta capa)"); return false; }
+    if (atras >= 0) s.floor_h = (float)ha;
+    if (delante >= 0) s.floor_to = (float)hd;
+    s.slope |= G3D_WLD_SLOPE_FLOOR;
+    log("Rampa: de " + std::to_string(s.floor_h).substr(0, 5) + " a " + std::to_string(s.floor_to).substr(0, 5) + " m");
+    return true;
+}
+
 static void guion_paso() {
     if (!S.guion_leido) {
         S.guion_leido = true;
@@ -1088,6 +1231,22 @@ static void guion_paso() {
             else if (pal[2] == "auto") sc.move = val != 0 ? sc.move | G3D_WLD_MOVE_AUTO : sc.move & ~G3D_WLD_MOVE_AUTO;
             else if (pal[2] == "hasta") sc.move_to = val; else if (pal[2] == "vel") sc.move_speed = val;
             else if (pal[2] == "espera") sc.move_wait = val;
+            else if (pal[2] == "liquido") {        // nada | agua | lava | acido
+                sc.liquid = pal[3] == "agua" ? G3D_WLD_LIQUID_WATER : pal[3] == "lava" ? G3D_WLD_LIQUID_LAVA :
+                            pal[3] == "acido" ? G3D_WLD_LIQUID_ACID : 0;
+                if (sc.liquid && sc.liquid_h <= sc.floor_h) sc.liquid_h = sc.floor_h + 1.0f;
+            }
+            else if (pal[2] == "nivel") sc.liquid_h = val;   // la superficie, sobre la elevacion de la capa
+            else if (pal[2] == "luz") sc.bright = val >= 1.0f ? 0.0f : val;
+            else if (pal[2] == "rampa") {          // dir suelo_al_final [techo_al_final]  |  rampa no
+                if (pal[3] == "no") sc.slope = 0;
+                else {
+                    sc.slope_dir = val; sc.slope = 0;
+                    if (pal.size() > 4) { sc.floor_to = (float)atof(pal[4].c_str()); sc.slope |= G3D_WLD_SLOPE_FLOOR; }
+                    if (pal.size() > 5) { sc.ceil_to = (float)atof(pal[5].c_str()); sc.slope |= G3D_WLD_SLOPE_CEIL; }
+                }
+            }
+            else if (pal[2] == "rampa_ajustar") rampa_ajustar(l, s);
             hecho();
         } else log("[guion] no hay sector en ese punto");
     }
@@ -1136,6 +1295,20 @@ static void guion_paso() {
         int k = l ? g3d_wldedit_find_wall(l, v[0], v[1], 0.1, &px, &pz) : -1;
         if (k >= 0) { apuntar(); l->wall[k].flags |= G3D_WLD_WALL_PANE; l->wall[k].mid = (int)v[2]; hecho(); }
         else log("[guion] no hay pared en ese punto");
+    }
+    else if (o == "pared" && v.size() >= 2 && pal.size() >= 4) {   // x z campo valor...: la pared mas cercana
+        G3DWldLayer* l = capa(); double px, pz;
+        int k = l ? g3d_wldedit_find_wall(l, v[0], v[1], 0.1, &px, &pz) : -1;
+        if (k >= 0) {
+            apuntar(); G3DWldWall& w = l->wall[k]; int val = atoi(pal[3].c_str());
+            if (pal[2] == "interruptor") { w.flags |= G3D_WLD_WALL_SWITCH; w.tag = val;   // etiqueta [una]
+                                           if (pal.size() > 4 && pal[4] == "una") w.flags |= G3D_WLD_WALL_ONCE; }
+            else if (pal[2] == "tag") w.tag = val;
+            else if (pal[2] == "central") w.mid = val; else if (pal[2] == "arriba") w.top = val; else if (pal[2] == "abajo") w.bot = val;
+            else if (pal[2] == "bcentral") w.bmid = val; else if (pal[2] == "barriba") w.btop = val; else if (pal[2] == "babajo") w.bbot = val;
+            else log("[guion] pared: no se que es " + pal[2]);
+            hecho();
+        } else log("[guion] no hay pared en ese punto");
     }
     else if (o == "textura" && v.size() >= 6) {            // codigo tipo primero cuantos fps opacidad [ruta]
         op_textura((int)v[0], (int)v[1], (int)v[2], (int)v[3], (float)v[4], (float)v[5], pal.size() > 6 ? pal[6] : "");
@@ -1234,7 +1407,7 @@ void rail() {
     btn(ICON_FA_PAINTBRUSH, H_PINTAR, "Pintar", "Clic en un sector o en una pared con el grafico elegido en Texturas");
     btn(ICON_FA_FLAG, H_BANDERA, "Bandera", "Puntos con numero para el juego (salida, enemigos...). G3D_WLD_FLAG_X/Y/Z");
     btn(ICON_FA_CHAIR, H_OBJETO, "Objeto", "Clic: pone un objeto del tipo elegido en Propiedades: un modelo (.glb, .obj, .fbx junto al mapa),\n"
-        "una luz, un fuego, humo, una zona invisible (que al entrar activa una etiqueta, muestra un mensaje o lleva a una bandera)\no una puerta hecha con un modelo que gira sobre una bisagra.\nEn el juego, G3D_WLD_OBJECTS(escena) los pone y G3D_WLD_ZONE_AT dice en que zona se esta");
+        "una luz, un fuego, humo, una zona invisible (que al entrar activa una etiqueta, muestra un mensaje o lleva a una bandera)\nuna puerta hecha con un modelo que gira sobre una bisagra\no un sonido (que suena siempre, una vez al moverse su etiqueta o en bucle mientras se mueve).\nEn el juego, G3D_WLD_OBJECTS(escena) los pone y G3D_WLD_ZONE_AT dice en que zona se esta");
 }
 
 // ---------------------------------------------------------------------------
@@ -1250,6 +1423,10 @@ static ImU32 color_sector(const G3DWldSector& s, bool sel, float alfa) {
     float r = 0.25f + 0.45f * t, g = 0.45f - 0.10f * t, b = 0.65f - 0.40f * t;
     if (sel) { r = r * 0.5f + 0.5f; g = g * 0.5f + 0.42f; b = b * 0.5f + 0.15f; }
     if (!s.ceil_tex) { r += 0.08f; g += 0.08f; b += 0.08f; }            // sin techo, un poco mas claro
+    if (s.liquid > 0 && s.liquid <= 3 && s.liquid_h > s.floor_h) {     // su liquido, encima
+        static const float lc[4][3] = { { 0, 0, 0 }, { 0.15f, 0.45f, 0.85f }, { 0.95f, 0.35f, 0.05f }, { 0.40f, 0.85f, 0.15f } };
+        r = r * 0.35f + lc[s.liquid][0] * 0.65f; g = g * 0.35f + lc[s.liquid][1] * 0.65f; b = b * 0.35f + lc[s.liquid][2] * 0.65f;
+    }
     return ImGui::ColorConvertFloat4ToU32(ImVec4(r, g, b, alfa));
 }
 
@@ -1328,6 +1505,30 @@ static void lienzo() {
             if (i == S.cur && k == S.sel_pared) { col = IM_COL32(255, 180, 60, 255); grosor = 3.5f; }
             dl->AddLine(a_pant(l.vert[w.v0].x, l.vert[w.v0].z), a_pant(l.vert[w.v1].x, l.vert[w.v1].z), col, grosor);
         }
+        if (!lineas_solo && i == S.cur)                       // las rampas: una flecha hacia donde suben
+            for (int sc = 0; sc < l.nsector; sc++) {
+                const G3DWldSector& se = l.sector[sc];
+                if (!(se.slope & 3) || (se.move & G3D_WLD_MOVE_KIND)) continue;
+                double cx = 0, cz = 0, x0 = 1e30, x1 = -1e30; int n = 0;
+                for (int k = 0; k < l.nwall; k++) {
+                    const G3DWldWall& w = l.wall[k];
+                    if ((w.front != sc && w.back != sc) || w.v0 < 0 || w.v0 >= l.nvert || w.v1 < 0 || w.v1 >= l.nvert) continue;
+                    for (int t = 0; t < 2; t++) {
+                        const G3DWldVertex& vv = l.vert[t ? w.v1 : w.v0];
+                        cx += vv.x; cz += vv.z; n++;
+                        x0 = std::min(x0, std::min(vv.x, vv.z)); x1 = std::max(x1, std::max(vv.x, vv.z));
+                    }
+                }
+                if (!n) continue;
+                cx /= n; cz /= n;
+                double a = se.slope_dir * M_PI / 180.0, dx = std::sin(a), dz = std::cos(a), L = std::min(2.0, (x1 - x0) * 0.25);
+                ImVec2 t0 = a_pant(cx - dx * L, cz - dz * L), t1 = a_pant(cx + dx * L, cz + dz * L);
+                ImU32 c = IM_COL32(255, 235, 120, 230);
+                dl->AddLine(t0, t1, c, 2.5f);
+                ImVec2 ld = a_pant(cx + dx * L * 0.6 - dz * L * 0.25, cz + dz * L * 0.6 + dx * L * 0.25);
+                ImVec2 rd = a_pant(cx + dx * L * 0.6 + dz * L * 0.25, cz + dz * L * 0.6 - dx * L * 0.25);
+                dl->AddTriangleFilled(t1, ld, rd, c);
+            }
     };
 
     int abajo = capa_de_abajo();
@@ -1356,7 +1557,7 @@ static void lienzo() {
             ImVec2 p = a_pant(o.x, o.z);
             static const ImU32 col[] = { IM_COL32(200, 200, 200, 255), IM_COL32(110, 170, 255, 255), IM_COL32(255, 230, 90, 255),
                                          IM_COL32(255, 130, 40, 255), IM_COL32(170, 170, 170, 255), IM_COL32(200, 120, 255, 255),
-                                         IM_COL32(190, 140, 90, 255) };
+                                         IM_COL32(190, 140, 90, 255), IM_COL32(90, 230, 210, 255) };
             ImU32 cl = sel ? IM_COL32(255, 180, 60, 255) : col[o.kind >= 1 && o.kind <= G3D_WLD_OBJ_KINDS ? o.kind : 0];
             if (o.kind == G3D_WLD_OBJ_ZONE) {                // su caja, girada
                 double hx = (o.sx > 0 ? o.sx : 2.0) * 0.5, hz = (o.sz > 0 ? o.sz : 2.0) * 0.5;
@@ -1382,10 +1583,12 @@ static void lienzo() {
                                 a_pant(H[0] + d * L * std::cos(b1), H[1] - d * L * std::sin(b1)), (cl & 0x00FFFFFF) | 0x80000000, 1.0f);
                 }
             }
+            if (o.kind == G3D_WLD_OBJ_SOUND)                 // hasta donde se oye
+                dl->AddCircle(p, (float)((o.p0 > 0 ? o.p0 : 15.0) * S.zoom), (cl & 0x00FFFFFF) | (sel ? 0x90000000 : 0x40000000), 48, 1.0f);
             if (o.kind == G3D_WLD_OBJ_MODEL || (o.kind == G3D_WLD_OBJ_LIGHT && (o.flags & G3D_WLD_OBJ_SPOT)))   // hacia donde mira
                 dl->AddLine(p, a_pant(o.x + 0.6 * sn, o.z + 0.6 * c), cl, 2.0f);
             dl->AddRectFilled(ImVec2(p.x - 5, p.y - 5), ImVec2(p.x + 5, p.y + 5), cl, 2.0f);
-            const char* letra[] = { "?", "M", "L", "F", "H", "Z", "P" };
+            const char* letra[] = { "?", "M", "L", "F", "H", "Z", "P", "S" };
             dl->AddText(ImVec2(p.x - 3.5f, p.y - 7), IM_COL32(0, 0, 0, 255), letra[o.kind >= 1 && o.kind <= G3D_WLD_OBJ_KINDS ? o.kind : 0]);
             if (o.name[0] && S.zoom > 15) dl->AddText(ImVec2(p.x + 7, p.y - 8), IM_COL32(230, 230, 230, 230), o.name);
         }
@@ -1763,7 +1966,7 @@ static void panel_capas() {
 static void editar_objeto(G3DWldObject& o, bool plantilla) {
     auto ed = [&](auto fn) { return plantilla ? fn() : campo(fn); };
     int k = o.kind - 1;
-    if (ed([&] { return ImGui::Combo("Tipo", &k, "Modelo\0Luz\0Fuego\0Humo\0Zona\0Puerta (modelo con bisagra)\0"); })) {
+    if (ed([&] { return ImGui::Combo("Tipo", &k, "Modelo\0Luz\0Fuego\0Humo\0Zona\0Puerta (modelo con bisagra)\0Sonido\0"); })) {
         o.kind = k + 1;
         if (plantilla) o.y = o.kind == G3D_WLD_OBJ_LIGHT ? 2.0f : 0.0f;   // una luz, cerca del techo; lo demas, en el suelo
     }
@@ -1774,6 +1977,20 @@ static void editar_objeto(G3DWldObject& o, bool plantilla) {
             if (ImGui::IsWindowAppearing()) buscar_modelos();
             if (S.modelos.empty()) ImGui::TextDisabled("(no hay .glb .gltf .obj .fbx en la carpeta del mapa)");
             for (auto& m : S.modelos)
+                if (ImGui::Selectable(m.c_str(), m == o.path)) {
+                    if (!plantilla) apuntar();
+                    snprintf(o.path, sizeof o.path, "%s", m.c_str());
+                    if (!plantilla) hecho();
+                }
+            ImGui::EndCombo();
+        }
+    }
+    if (o.kind == G3D_WLD_OBJ_SOUND) {
+        ed([&] { return ImGui::InputText("Archivo", o.path, sizeof o.path); });
+        if (ImGui::BeginCombo("##sonidos", "Elegir un sonido junto al mapa...")) {
+            if (ImGui::IsWindowAppearing()) buscar_modelos(true);
+            if (S.sonidos.empty()) ImGui::TextDisabled("(no hay .wav ni .ogg en la carpeta del mapa)");
+            for (auto& m : S.sonidos)
                 if (ImGui::Selectable(m.c_str(), m == o.path)) {
                     if (!plantilla) apuntar();
                     snprintf(o.path, sizeof o.path, "%s", m.c_str());
@@ -1814,6 +2031,14 @@ static void editar_objeto(G3DWldObject& o, bool plantilla) {
         ImGui::SameLine();
         bandera("Automatica", G3D_WLD_OBJ_AUTO, "Se abre sola al acercarse y se cierra a los 3 s");
         ImGui::TextDisabled("E la abre y la cierra; su etiqueta, con G3D_WLD_MOVER_START\no con una zona que la active");
+    }
+    if (o.kind == G3D_WLD_OBJ_SOUND) {
+        ed([&] { return ImGui::DragFloat("Se oye hasta", &o.p0, 0.1f, 0, 500, o.p0 > 0 ? "%.1f m" : "15 m"); });
+        ed([&] { return ImGui::DragFloat("Volumen", &o.p1, 0.01f, 0, 1, o.p1 > 0 ? "%.2f" : "1"); });
+        bandera("En bucle", G3D_WLD_OBJ_LOOP, "Suena sin parar: siempre (etiqueta 0) o mientras se mueve lo de su etiqueta (un ascensor)");
+        ImGui::TextDisabled(o.flags & G3D_WLD_OBJ_LOOP ? "Etiqueta 0: siempre. Otra: mientras se mueve\nlo que tiene esa etiqueta"
+                                                       : "Suena una vez cada vez que empieza a moverse lo de\nsu etiqueta (o una zona la activa).\nEl juego: G3D_WLD_SOUND_PLAY(i)");
+        ImGui::TextDisabled("Las paredes y las puertas cerradas lo apagan");
     }
     if (o.kind == G3D_WLD_OBJ_ZONE && !plantilla) {
         int a = o.action;
@@ -1915,6 +2140,55 @@ static void panel_propiedades() {
                 }
             }
         }
+        {   float luz = s.bright > 0 ? s.bright : 1.0f;
+            if (campo([&] { return ImGui::SliderFloat("Luz de la sala", &luz, 0.05f, 1.0f, "%.2f"); })) s.bright = luz >= 0.999f ? 0.0f : luz;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cuanto alumbran sus luces automaticas (las de G3D_WLD_LIGHTS). 1: la de siempre");
+        }
+        {   const char* tipos[] = { "Plano", "Suelo en rampa", "Techo en rampa", "Suelo y techo en rampa" };
+            int k = std::clamp(s.slope & 3, 0, 3);
+            if (ImGui::Combo("Rampa", &k, tipos, 4)) {
+                apuntar();
+                if ((k & G3D_WLD_SLOPE_FLOOR) && !(s.slope & G3D_WLD_SLOPE_FLOOR)) s.floor_to = s.floor_h + 1.0f;
+                if ((k & G3D_WLD_SLOPE_CEIL) && !(s.slope & G3D_WLD_SLOPE_CEIL)) s.ceil_to = s.ceil_h + 1.0f;
+                s.slope = k;
+                hecho();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("El suelo (o el techo) es un plano inclinado: en el extremo de atras esta a la\n"
+                                                          "altura de Suelo (Techo) y en el de delante, hacia donde sube, a la de 'al final'.\n"
+                                                          "Un sector que se mueve no lleva rampa");
+            if (k) {
+                campo([&] { return ImGui::SliderFloat("Hacia (grados)", &s.slope_dir, 0.0f, 360.0f, "%.0f"); });
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hacia donde sube: 0 = +z, 90 = +x, 180 = -z, 270 = -x (la flecha en la planta)");
+                const char* dirs[] = { "+z", "+x", "-z", "-x" };
+                for (int d = 0; d < 4; d++) {
+                    if (d) ImGui::SameLine();
+                    if (ImGui::SmallButton(dirs[d])) { apuntar(); s.slope_dir = 90.0f * d; hecho(); }
+                }
+                if (k & G3D_WLD_SLOPE_FLOOR) campo([&] { return ImGui::DragFloat("Suelo al final (m)", &s.floor_to, 0.05f, -100, 500, "%.2f"); });
+                if (k & G3D_WLD_SLOPE_CEIL) campo([&] { return ImGui::DragFloat("Techo al final (m)", &s.ceil_to, 0.05f, -100, 500, "%.2f"); });
+                if (ImGui::Button(ICON_FA_LINK " Ajustar a los vecinos")) { apuntar(); if (!rampa_ajustar(l, S.sel_sector)) S.deshacer.pop_back(); else hecho(); }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("El suelo de atras a la altura del sector de atras y el de delante a la del de delante\n"
+                                                              "(los que tocan sus extremos en esta capa): la rampa los une sin escalon");
+                if (s.move & G3D_WLD_MOVE_KIND) ImGui::TextColored(ImVec4(1, 0.7f, 0.3f, 1), "Un sector que se mueve no lleva rampa");
+            }
+        }
+        {   const char* liq[] = { "Ninguno", "Agua", "Lava", "Acido" };
+            int k = std::clamp(s.liquid, 0, 3);
+            if (ImGui::Combo("Liquido", &k, liq, 4)) {
+                apuntar(); s.liquid = k;
+                if (k && s.liquid_h <= s.floor_h) s.liquid_h = s.floor_h + std::min(1.0f, std::max(0.1f, (s.ceil_h - s.floor_h) * 0.5f));
+                hecho();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Una superficie sobre todo el suelo del sector (una piscina: el suelo mas bajo que el de al lado).\n"
+                                                          "En el agua y el acido se nada solo; en la lava se anda (y brilla).\n"
+                                                          "Para hacer dano: G3D_WLD_LIQUID_AT(x, y, z)");
+            if (k) {
+                campo([&] { return ImGui::DragFloat("Superficie (m)", &s.liquid_h, 0.05f, -100, 100, "%.2f"); });
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Altura de la superficie sobre la elevacion de la capa (por encima del suelo del sector)");
+                if (s.liquid_h <= s.floor_h) ImGui::TextColored(ImVec4(1, 0.7f, 0.3f, 1), "Por debajo del suelo: no se ve");
+                if (s.move & G3D_WLD_MOVE_KIND) ImGui::TextColored(ImVec4(1, 0.7f, 0.3f, 1), "Un sector que se mueve no lleva liquido");
+            }
+        }
         if (ImGui::Button(ICON_FA_OBJECT_GROUP " Unir con...")) S.uniendo = true, S.herr = H_SELEC;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Y luego clic en el otro sector: pasan a ser uno");
         ImGui::SameLine();
@@ -1935,6 +2209,38 @@ static void panel_propiedades() {
         if (ImGui::Checkbox("Panel (cristal, reja)", &panel)) { apuntar(); w.flags ^= G3D_WLD_WALL_PANE; hecho(); }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Entre dos sectores abiertos: el grafico Central tapa el hueco de suelo a techo.\n"
                                                       "Con una textura de cristal del mapa (panel Texturas) se ve a traves.");
+        bool inter = (w.flags & G3D_WLD_WALL_SWITCH) != 0;
+        if (ImGui::Checkbox("Interruptor", &inter)) { apuntar(); w.flags ^= G3D_WLD_WALL_SWITCH; hecho(); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Al usarlo (E en el juego, G3D_WLD_USE) se ponen en marcha las puertas,\n"
+                                                      "plataformas y ascensores con su Etiqueta");
+        if (inter) {
+            ImGui::SameLine();
+            bool una = (w.flags & G3D_WLD_WALL_ONCE) != 0;
+            if (ImGui::Checkbox("Solo una vez", &una)) { apuntar(); w.flags ^= G3D_WLD_WALL_ONCE; hecho(); }
+            if (w.tag == 0) ImGui::TextColored(ImVec4(1, 0.7f, 0.3f, 1), "Sin etiqueta no pone nada en marcha");
+        }
+        if (w.back >= 0 && ImGui::TreeNode("La otra cara")) {
+            ImGui::TextDisabled("Como se ve desde el sector %d. Sin ninguno: igual que esta cara", w.back);
+            if (elegir_grafico("Central##b", &w.bmid, true)) { apuntar(); hecho(); }
+            if (elegir_grafico("Arriba##b", &w.btop, true)) { apuntar(); hecho(); }
+            if (elegir_grafico("Abajo##b", &w.bbot, true)) { apuntar(); hecho(); }
+            campo([&] { return ImGui::DragFloat("Desplazar x##b", &w.btex_x, 1.0f, -4096, 4096, "%.0f"); });
+            campo([&] { return ImGui::DragFloat("Desplazar y##b", &w.btex_y, 1.0f, -4096, 4096, "%.0f"); });
+            ImGui::TreePop();
+        }
+        if (ImGui::TreeNode("Como se colocan los graficos")) {
+            struct { int f; const char* n; const char* t; } an[] = {
+                { G3D_WLD_WALL_UPPER_LOW, "Arriba: colgado del techo bajo", "El grafico de Arriba empieza en el techo mas bajo (baja y sube con una puerta)" },
+                { G3D_WLD_WALL_LOWER_CEIL, "Abajo: alineado con el techo", "El grafico de Abajo sigue al de la pared de encima, como si fuera uno" },
+                { G3D_WLD_WALL_MID_FLOOR, "Central: apoyado en el suelo", "El grafico Central empieza en el suelo en vez de colgar del techo" },
+                { G3D_WLD_WALL_PANE_ONCE, "Panel: una sola vez", "Un panel (una reja) de la altura de su grafico, sin repetirse hacia arriba y abajo" } };
+            for (auto& a : an) {
+                bool on = (w.flags & a.f) != 0;
+                if (ImGui::Checkbox(a.n, &on)) { apuntar(); w.flags ^= a.f; hecho(); }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", a.t);
+            }
+            ImGui::TreePop();
+        }
     } else if (S.sel_objeto >= 0 && S.sel_objeto < l->nobj) {
         G3DWldObject& o = l->obj[S.sel_objeto];
         ImGui::SeparatorText(NOMBRE_OBJ[o.kind >= 1 && o.kind <= G3D_WLD_OBJ_KINDS ? o.kind : 0]);

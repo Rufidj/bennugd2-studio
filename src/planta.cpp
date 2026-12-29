@@ -17,6 +17,8 @@
 #include <SDL_opengl.h>
 #include "libmod_3d_wld.h"
 #include "libmod_3d_wldedit.h"
+#include "libmod_3d_wad.h"
+#include "libmod_3d_build.h"
 #include "libmod_3d_texture.h"
 extern "C" {
 #include "libmod_3d_water.h"
@@ -117,6 +119,15 @@ struct Estado {
                        dlg_fpg, dlg_png;
     bool dlg_listos = false;
     bool pedir_aviso_div = false;
+    // abrir un mapa de Doom: el WAD del juego (IWAD), el de un anadido (PWAD) y el mapa
+    bool pedir_wad = false;
+    std::vector<std::string> wad_iwads; int wad_iwad_i = 0;
+    std::string wad_pwad;
+    std::vector<std::string> wad_mapas; int wad_mapa_i = 0;
+    // abrir un mapa de Build (Duke Nukem 3D): el GRP del juego y uno de sus mapas
+    bool pedir_build = false;
+    std::string build_grp;
+    std::vector<std::string> build_mapas; int build_mapa_i = 0;
     bool texto_activo = false;
     // guion de pruebas (EDITOR_PLANTA_GUION)
     std::vector<std::string> guion; size_t guion_i = 0; int guion_espera = 0; bool guion_leido = false;
@@ -346,7 +357,101 @@ static void nuevo_mapa() {
     log("[Planta] mapa nuevo");
 }
 
+// ---- mapas de Doom ---------------------------------------------------------------------------------------------
+// "IWAD" (el del juego), "PWAD" (un anadido) o "" (no es un WAD)
+static std::string tipo_wad(const std::string& ruta) {
+    std::ifstream f(ruta, std::ios::binary);
+    char c[4] = { 0 };
+    f.read(c, 4);
+    std::string t(c, 4);
+    return t == "IWAD" || t == "PWAD" ? t : "";
+}
+static std::string minusculas(std::string t) { for (auto& c : t) c = (char)std::tolower((unsigned char)c); return t; }
+static bool es_wad(const std::string& ruta) { return minusculas(fs::path(ruta).extension().string()) == ".wad"; }
+
+// los mapas de un WAD (solo los suyos)
+static std::vector<std::string> mapas_wad(const std::string& ruta) {
+    std::vector<std::string> v;
+    G3DWad* w = g3d_wad_open(ruta.c_str(), nullptr);
+    for (int i = 0; w && i < g3d_wad_map_count(w); i++) v.push_back(g3d_wad_map_name(w, i));
+    g3d_wad_close(w);
+    return v;
+}
+
+// elegido un .wad en Abrir: sus mapas y el WAD del juego que hace falta (los de la misma carpeta), y se pregunta cual
+static void preparar_wad(const std::string& ruta) {
+    S.wad_iwads.clear(); S.wad_pwad.clear(); S.wad_iwad_i = 0; S.wad_mapa_i = 0;
+    std::string t = tipo_wad(ruta);
+    if (t.empty()) { log("[Planta] no es un WAD: " + ruta); return; }
+    std::string abs = fs::absolute(ruta).generic_string();
+    S.wad_mapas = mapas_wad(abs);
+    if (S.wad_mapas.empty()) { log("[Planta] el WAD no tiene mapas: " + abs); return; }
+    if (t == "IWAD") S.wad_iwads.push_back(abs);
+    else {
+        S.wad_pwad = abs;
+        std::error_code ec;
+        for (auto& e : fs::directory_iterator(fs::path(abs).parent_path(), ec))
+            if (e.is_regular_file() && es_wad(e.path().string()) && tipo_wad(e.path().string()) == "IWAD")
+                S.wad_iwads.push_back(e.path().generic_string());
+        std::sort(S.wad_iwads.begin(), S.wad_iwads.end());
+        bool doom2 = S.wad_mapas[0].rfind("MAP", 0) == 0;      // MAPxx: Doom II; ExMy: Doom
+        for (size_t i = 0; i < S.wad_iwads.size(); i++) {
+            std::string n = minusculas(fs::path(S.wad_iwads[i]).stem().string());
+            bool d2 = n.find("doom2") != std::string::npos || n == "tnt" || n == "plutonia" || n.find("freedoom2") != std::string::npos;
+            if (d2 == doom2) { S.wad_iwad_i = (int)i; if (n == "doom" || n == "doom2") break; }
+        }
+    }
+    S.pedir_wad = true;
+}
+
+// convierte el mapa elegido en un .wld junto al WAD (sus graficos en PNG en <nombre>_tex) y lo abre
+static bool abrir_mapa(const std::string& ruta);
+static bool convertir_wad(const std::string& iwad, const std::string& pwad, const std::string& mapa) {
+    fs::path base = fs::path(pwad.empty() ? iwad : pwad);
+    std::string dest = (base.parent_path() / (minusculas(base.stem().string()) + "_" + minusculas(mapa) + ".wld")).generic_string();
+    G3DWad* w = g3d_wad_open(iwad.c_str(), pwad.empty() ? nullptr : pwad.c_str());
+    if (!w) { log("[Planta] no se puede abrir " + iwad + (pwad.empty() ? "" : " + " + pwad)); return false; }
+    int ok = g3d_wad_export(w, mapa.c_str(), 0, dest.c_str());
+    g3d_wad_close(w);
+    if (!ok) { log("[Planta] no se pudo convertir " + mapa); return false; }
+    log("[Planta] " + mapa + " convertido en " + dest + " (sus graficos en " + fs::path(dest).stem().string() + "_tex)");
+    return abrir_mapa(dest);
+}
+
+// un mapa de Build (Duke Nukem 3D): un .map suelto (los graficos del juego en su carpeta: DUKE3D.GRP o TILES*.ART) o
+// el .grp del juego (se elige el mapa en una ventana)
+static bool es_build(const std::string& ruta) {
+    std::string e = minusculas(fs::path(ruta).extension().string());
+    return e == ".map" || e == ".grp";
+}
+// convierte el mapa en un .wld junto a su fichero (sus graficos en PNG en <nombre>_tex) y lo abre. datos: el .grp o
+// el .map; mapa: su nombre en el GRP o la ruta del .map
+static bool convertir_build(const std::string& datos, const std::string& mapa) {
+    fs::path base = fs::path(datos);
+    bool suelto = minusculas(base.extension().string()) == ".map";
+    std::string dest = (base.parent_path() / (minusculas(base.stem().string()) + (suelto ? "" : "_" + minusculas(mapa)) + ".wld")).generic_string();
+    G3DBuild* b = g3d_build_open(datos.c_str());
+    if (!b) { log("[Planta] faltan los graficos del juego (DUKE3D.GRP o TILES*.ART y PALETTE.DAT) junto a " + datos); return false; }
+    int ok = g3d_build_export(b, mapa.c_str(), 0, dest.c_str());
+    g3d_build_close(b);
+    if (!ok) { log("[Planta] no se pudo convertir " + mapa); return false; }
+    log("[Planta] " + fs::path(mapa).filename().string() + " convertido en " + dest + " (sus graficos en " + fs::path(dest).stem().string() + "_tex)");
+    return abrir_mapa(dest);
+}
+static void preparar_build(const std::string& ruta) {
+    std::string abs = fs::absolute(ruta).generic_string();
+    if (minusculas(fs::path(ruta).extension().string()) == ".map") { convertir_build(abs, abs); return; }
+    S.build_grp = abs; S.build_mapas.clear(); S.build_mapa_i = 0;
+    G3DBuild* b = g3d_build_open(abs.c_str());
+    for (int i = 0; b && i < g3d_build_map_count(b); i++) S.build_mapas.push_back(g3d_build_map_name(b, i));
+    g3d_build_close(b);
+    if (S.build_mapas.empty()) { log("[Planta] no hay mapas en " + abs); return; }
+    S.pedir_build = true;
+}
+
 static bool abrir_mapa(const std::string& ruta) {
+    if (es_wad(ruta)) { preparar_wad(ruta); return true; }   // se elige el mapa en una ventana
+    if (es_build(ruta)) { preparar_build(ruta); return true; }
     std::ifstream f(ruta, std::ios::binary);
     unsigned char cab[8] = { 0 };
     f.read((char*)cab, 8);
@@ -775,8 +880,10 @@ static std::string guion_jugar(bool bgd3) {
 "    float yaw; float pitch; float px; float py; float pz; float vx; float vz; float walk; float fwd; float side; float sx; float sy; float sz;\n"
 "END\nBEGIN\n"
 "    set_mode(1280, 720, MODE_WINDOW);\n    set_fps(60, 0);\n"
-"    fpg = fpg_load(argv[2]);\n"
-"    IF (fpg < 0) say(\"no puedo abrir \" + argv[2]); exit(); END\n"
+"    IF (argv[2] != \"-\")   // sin FPG (\"-\"): solo las texturas del propio mapa (PNG, como un mapa de Doom)\n"
+"        fpg = fpg_load(argv[2]);\n"
+"        IF (fpg < 0) say(\"no puedo abrir \" + argv[2]); exit(); END\n"
+"    END\n"
 "    scene = g3d_scene_create(\"wld\"); g3d_scene_set_active(scene);\n"
 "    level = g3d_load_wld(argv[1], fpg, 0.025);\n"
 "    IF (level <= 0) say(\"no puedo abrir \" + argv[1]); exit(); END\n"
@@ -1051,7 +1158,18 @@ static void jugar(bool bgd3, double x, double y, double z, double yaw) {
     if (!S.map) return;
     const std::string bin = bgd3 ? S.host->bgd3_bin : S.host->bgd2_bin;
     if (bin.empty()) { log(std::string("[Planta] no encuentro ") + (bgd3 ? "BennuGD3 (bgd3c/bgd3i)" : "BennuGD2 (bgdc/bgdi)")); return; }
-    if (S.fpg_abs.empty()) { log("[Planta] elige antes el FPG con los graficos (panel Texturas)"); return; }
+    if (S.fpg_abs.empty()) {                      // sin FPG: vale si el mapa trae sus texturas (un mapa de Doom: PNG)
+        int faltan = 0;
+        auto mira = [&](int c) { if (c > 0 && !g3d_wldmap_find_tex(S.map, c)) faltan++; };
+        for (int li = 0; li < S.map->nlayer; li++) {
+            const G3DWldLayer& l = S.map->layer[li];
+            for (int k = 0; k < l.nsector; k++) { mira(l.sector[k].floor_tex); mira(l.sector[k].ceil_tex); mira(l.sector[k].slab_tex); }
+            for (int k = 0; k < l.nwall; k++) { mira(l.wall[k].top); mira(l.wall[k].mid); mira(l.wall[k].bot);
+                                                mira(l.wall[k].btop); mira(l.wall[k].bmid); mira(l.wall[k].bbot); }
+        }
+        if (S.map->ntex == 0 && faltan) { log("[Planta] elige antes el FPG con los graficos (panel Texturas)"); return; }
+        if (faltan) log("[Planta] sin FPG: " + std::to_string(faltan) + " superficies usan graficos que el mapa no trae (saldran sin textura)");
+    }
     std::error_code ec;
     fs::path dir = fs::temp_directory_path(ec) / "editor3d_planta";
     fs::create_directories(dir, ec);
@@ -1083,7 +1201,7 @@ static void jugar(bool bgd3, double x, double y, double z, double yaw) {
     }
     { std::ofstream f(dir / "jugar.prg"); f << guion_jugar(bgd3); }
     char args[256];
-    snprintf(args, sizeof args, " %s %s %.3f %.3f %.3f %.1f", comillas(mapa).c_str(), comillas(S.fpg_abs).c_str(), x, y, z, yaw);
+    snprintf(args, sizeof args, " %s %s %.3f %.3f %.3f %.1f", comillas(mapa).c_str(), S.fpg_abs.empty() ? "-" : comillas(S.fpg_abs).c_str(), x, y, z, yaw);
 #ifdef _WIN32
     const char* exe = ".exe";
 #else
@@ -1205,6 +1323,8 @@ static void guion_paso() {
     if (S.host && S.host->log) S.host->log("[guion] " + S.guion[S.guion_i - 1] + "\n");
     if (o == "nuevo") nuevo_mapa();
     else if (o == "abrir" && !pal.empty()) abrir_mapa(pal[0]);
+    else if (o == "abrir_wad" && pal.size() >= 3) convertir_wad(pal[0], pal[1] == "-" ? "" : pal[1], pal[2]);   // iwad pwad|- mapa
+    else if (o == "abrir_build" && pal.size() >= 2) convertir_build(pal[0], pal[1]);   // grp|map mapa
     else if (o == "fpg" && !pal.empty()) cargar_fpg(pal[0]);
     else if (o == "guardar" && !pal.empty()) guardar_en(pal[0]);
     else if (o == "plantilla" && v.size() >= 7) {      // suelo techo tsuelo ttecho losa tlosa tpared
@@ -1341,7 +1461,7 @@ void enter(PlantaHost& h) {
     S.host = &h;
     if (!S.dlg_listos) {
         S.dlg_listos = true;
-        S.dlg_abrir.SetTitle("Abrir mapa .wld"); S.dlg_abrir.SetTypeFilters({ ".wld" });
+        S.dlg_abrir.SetTitle("Abrir mapa (.wld, .wad de Doom, .map o .grp de Duke Nukem 3D)"); S.dlg_abrir.SetTypeFilters({ ".wld", ".wad", ".WAD", ".map", ".MAP", ".grp", ".GRP" });
         S.dlg_guardar.SetTitle("Guardar mapa .wld"); S.dlg_guardar.SetTypeFilters({ ".wld" });
         S.dlg_fpg.SetTitle("Graficos del mapa (FPG)"); S.dlg_fpg.SetTypeFilters({ ".fpg", ".f16", ".f32" });
         S.dlg_png.SetTitle("Imagen para una textura del mapa"); S.dlg_png.SetTypeFilters({ ".png", ".jpg", ".jpeg", ".tga", ".bmp" });
@@ -1863,12 +1983,12 @@ static bool elegir_grafico(const char* id, int* code, bool permite_cero) {
     { const char* fin = strstr(id, "##"); ImGui::SameLine(); ImGui::TextUnformatted(id, fin); }
     if (ImGui::BeginPopup("pal")) {
         if (permite_cero && ImGui::Button("ninguno (0)")) { *code = 0; cambio = true; ImGui::CloseCurrentPopup(); }
-        if (S.fpg.n == 0) ImGui::TextDisabled("Elige un FPG en el panel Texturas");
+        if (S.fpg.n == 0 && !(S.map && S.map->ntex)) ImGui::TextDisabled("Elige un FPG en el panel Texturas");
         if (S.map && S.map->ntex) {
             ImGui::TextDisabled("Del mapa:");
             for (int i = 0; i < S.map->ntex; i++) {
                 const G3DWldTex& t = S.map->tex[i];
-                ImGui::PushID(10000 + i); ImGui::SameLine();
+                ImGui::PushID(10000 + i); if (i % 10) ImGui::SameLine();   // en filas de 10 (un mapa de Doom trae cien)
                 if (boton_tex_mapa(t, 28)) { *code = t.code; cambio = true; ImGui::CloseCurrentPopup(); }
                 ImGui::PopID();
             }
@@ -2475,6 +2595,59 @@ void frame(PlantaHost& h) {
         if (ImGui::Button("Guardar como...")) { S.dlg_guardar.SetPwd(dir_del_mapa()); S.dlg_guardar.Open(); ImGui::CloseCurrentPopup(); }
         ImGui::SameLine();
         if (ImGui::Button("Cancelar")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
+    if (S.pedir_wad) { ImGui::OpenPopup("abrir_wad"); S.pedir_wad = false; }
+    ImGui::SetNextWindowSize(ImVec2(420, 0), ImGuiCond_Appearing);
+    if (ImGui::BeginPopupModal("abrir_wad", nullptr)) {
+        ImGui::TextUnformatted("Un mapa de Doom");
+        if (!S.wad_pwad.empty()) ImGui::Text("Anadido: %s", fs::path(S.wad_pwad).filename().string().c_str());
+        if (S.wad_iwads.empty()) {
+            ImGui::TextColored(ImVec4(1, 0.7f, 0.3f, 1), "Falta el WAD del juego (doom.wad, doom2.wad...)\nen la misma carpeta: sin el no hay graficos");
+        } else {
+            std::string act = fs::path(S.wad_iwads[S.wad_iwad_i]).filename().string();
+            if (ImGui::BeginCombo("Juego", act.c_str())) {
+                for (int i = 0; i < (int)S.wad_iwads.size(); i++)
+                    if (ImGui::Selectable(fs::path(S.wad_iwads[i]).filename().string().c_str(), i == S.wad_iwad_i)) S.wad_iwad_i = i;
+                ImGui::EndCombo();
+            }
+        }
+        ImGui::TextUnformatted("Mapa");
+        if (ImGui::BeginListBox("##mapas", ImVec2(-1, 180))) {
+            for (int i = 0; i < (int)S.wad_mapas.size(); i++)
+                if (ImGui::Selectable(S.wad_mapas[i].c_str(), i == S.wad_mapa_i, ImGuiSelectableFlags_AllowDoubleClick)) S.wad_mapa_i = i;
+            ImGui::EndListBox();
+        }
+        ImGui::TextDisabled("Se guarda como un .wld junto al WAD, con sus graficos\nen PNG en una carpeta al lado. Luego se edita como otro.");
+        ImGui::BeginDisabled(S.wad_iwads.empty());
+        if (ImGui::Button(ICON_FA_FOLDER_OPEN " Convertir y abrir")) {
+            convertir_wad(S.wad_iwads[S.wad_iwad_i], S.wad_pwad, S.wad_mapas[S.wad_mapa_i]);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Cancelar")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
+    if (S.pedir_build) { ImGui::OpenPopup("abrir_build"); S.pedir_build = false; }
+    ImGui::SetNextWindowSize(ImVec2(420, 0), ImGuiCond_Appearing);
+    if (ImGui::BeginPopupModal("abrir_build", nullptr)) {
+        ImGui::Text("Un mapa de %s", fs::path(S.build_grp).filename().string().c_str());
+        ImGui::TextUnformatted("Mapa");
+        if (ImGui::BeginListBox("##mapas_build", ImVec2(-1, 180))) {
+            for (int i = 0; i < (int)S.build_mapas.size(); i++)
+                if (ImGui::Selectable(S.build_mapas[i].c_str(), i == S.build_mapa_i)) S.build_mapa_i = i;
+            ImGui::EndListBox();
+        }
+        ImGui::TextDisabled("Se guarda como un .wld junto al GRP, con sus graficos\nen PNG en una carpeta al lado. Luego se edita como otro.");
+        if (ImGui::Button(ICON_FA_FOLDER_OPEN " Convertir y abrir##build")) {
+            convertir_build(S.build_grp, S.build_mapas[S.build_mapa_i]);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancelar##build")) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
 

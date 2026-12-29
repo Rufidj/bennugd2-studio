@@ -482,6 +482,11 @@ Limitaciones:
   otra cara; la luz de cada sala sale de su `bright`; el cielo puede ser una imagen del mapa (`TEXS`).
 - **Formato:** `SECT` pasa a 56 bytes (`bright`) y `WALL` a 64 (gráficos y desplazamiento de la otra cara). Los
   mapas anteriores se leen igual.
+- **Editor:** *Abrir* acepta también `.wad`. Se elige el mapa y, si es un añadido, el WAD del juego (de los de la
+  misma carpeta; según sus mapas, Doom o Doom II). Se convierte en `<wad>_<mapa>.wld` junto al WAD, con sus gráficos
+  en `<wad>_<mapa>_tex/`, y se abre como cualquier mapa. Guion: `abrir_wad iwad pwad|- mapa`.
+  *Jugar* ya no exige un FPG: sin él, el juego usa solo las texturas del propio mapa (sus PNG) y solo avisa si
+  alguna superficie usa un gráfico que el mapa no trae.
 - **Demo:** `demo_wld.prg` acepta `doom2.wad [añadido.wad] [MAP01]` (el tipo de cada argumento sale de su
   extensión); con un WAD pone ambiente oscuro, escalones de 0,76 m y ojos a 1,28 m.
 - **Comprobación:**
@@ -534,6 +539,56 @@ Limitaciones:
     En BennuGD3 el personaje sube la rampa (a mitad está a 0,9 m, en el suelo), el interruptor abre la puerta y la
     pared lateral de la rampa es el triángulo justo.
 
+### 6.12 Mapas de Duke Nukem 3D (importador de Build, 2026-12-29)
+
+- **Lector** (`libmod_3d_build.c/.h`): el GRP del juego (`DUKE3D.GRP`), o una carpeta con sus ficheros sueltos
+  (`TILES*.ART`, `PALETTE.DAT`, y si hay, un GRP; los sueltos mandan), o un `.MAP` suelto (los gráficos en su
+  carpeta). Mapas de las versiones 7, 8 y 9. Los gráficos se leen del ART: rutas `art:N`; el color 255 es
+  transparente.
+- **Escala:** 1/320 m por unidad en planta y 16 veces más fina en altura: una sala de 16384 mide 3,2 m. El plano
+  se gira media vuelta (`-x`, `-y`), sin espejo. Un téxel = 16 unidades = 0,05 m, el tamaño de los suelos.
+- **Paredes:** una por cada par de caras. Cada cara lleva sus gráficos, su desplazamiento y su estiramiento.
+  - Build estira cada pared a su manera (xrepeat, yrepeat). Por eso el formato gana `scale_x`/`scale_y` por cara:
+    `WALL` pasa a 80 bytes; 0 = 1, así que los mapas anteriores se ven igual.
+  - La parte de abajo usa la otra cara si lleva el bit 2.
+  - Los anclajes salen de la cara que ve cada parte: el bit 4 ancla arriba al techo propio y abajo al techo.
+  - Las paredes enmascaradas (bit 16) son paneles.
+- **Sectores:**
+  - Las pendientes de Build son rampas: los dos planos giran sobre la primera pared, así que van en la misma
+    dirección.
+  - Un techo paralaje queda abierto al cielo; el más usado es el cielo del mapa.
+  - El sombreado da la luz de la sala.
+  - Lotags: 20 y 22, puertas de techo (se abren hasta el techo vecino más cercano); 9, 25 y 26, correderas; 16-19,
+    plataformas y ascensores (se ponen en marcha al pisarlos); 1, agua poco profunda; 2, bajo el agua; 32767,
+    zona `secreto`; 65535, zona `salida`.
+- **Canales:**
+  - Un interruptor es una pared, o un sprite en una pared, con un gráfico de interruptor y un lotag. Pone en marcha
+    los sectores que tienen un activador con ese lotag (su etiqueta).
+  - Una placa de presión es una zona START.
+  - El botón nuclear es una zona `salida`.
+- **Sectores que se solapan:** Build permite sectores encima de otros en planta, por ejemplo un conducto sobre una
+  sala.
+  - Cada sector va, del suelo más bajo al más alto, a la primera capa donde no pisa a nadie.
+  - Un vecino de otra capa se copia en la capa, si cabe y no se mueve, para que el paso quede abierto.
+  - Una pared hacia un sector que no está en la capa es invisible.
+  - E1L1 sale con varias capas; los avisos de cruces que quedan son toques en T entre salas pegadas, normales en
+    Build.
+- **Salidas:** las banderas 0 y 1 son el inicio del mapa; de la 11 en adelante, las de multijugador.
+- **Se quedan fuera** los sprites de decoración, los actores y los efectores de sector, salvo lo de las puertas.
+- **BennuGD:** `G3D_LOAD_BUILD(datos, mapa)`, `G3D_BUILD_MAP_COUNT/NAME`, `G3D_BUILD_CONVERT(datos, mapa, destino)`.
+- **Editor:** *Abrir* acepta `.map` (se convierte directamente) y `.grp` (se elige el mapa en una ventana). Se
+  guarda junto al fichero como `.wld`, con los gráficos en `<nombre>_tex/tileNNNN.png`. Guion:
+  `abrir_build grp|map mapa`.
+- **Comprobación:**
+  - `tests/test_build.c` hace un GRP con paleta, tiles y un mapa (puerta de techo cerrada, suelo en pendiente, cielo
+    paralaje, interruptor y activador) y comprueba:
+    - la conversión, las alturas y la pendiente consultada;
+    - el estiramiento, los anclajes y el interruptor;
+    - el PNG y la lectura del `.wld` exportado.
+  - Con `G3D_TEST_BUILD=<grp o carpeta>` convierte todos los mapas del juego. E1L1-E1L6 dan 0 gráficos perdidos.
+  - En BennuGD3 se ven la azotea de E1L1 con el horizonte y el vestíbulo del cine (moqueta, piedra con las
+    molduras en su sitio, taquilla, puertas del ascensor).
+
 ## 7. Herramientas compuestas
 
 Para que no haya que construir a mano lo que tiene varias piezas:
@@ -569,7 +624,7 @@ antes»**. Así un mapa nuevo abre en un motor más viejo y uno viejo en un moto
 | `  HEAD` | 1 registro: nombre[32], elevación |
 | `  VERT` | x, z en `double` (metros) |
 | `  SECT` | suelo, techo (`float`, sobre la elevación), textura de suelo y de techo, etiqueta, losa y su textura (fase 2), movimiento, hasta, velocidad y espera (fase 5), líquido y su superficie (fase 6c), luz (Doom), rampa: tipo, dirección, suelo y techo al final (fase 7; 72 bytes) |
-| `  WALL` | v0, v1, delante, detrás, texturas superior, central e inferior, desplazamiento x e y (`float`), etiqueta, indicadores (1 = panel; fase 4), gráficos superior, central e inferior y desplazamiento de la otra cara (Doom; 64 bytes) |
+| `  WALL` | v0, v1, delante, detrás, texturas superior, central e inferior, desplazamiento x e y (`float`), etiqueta, indicadores (1 = panel; fase 4), gráficos superior, central e inferior y desplazamiento de la otra cara (Doom; 64 bytes), estiramiento x e y de cada cara (`scale_x`, `scale_y`, `bscale_x`, `bscale_y`; 0 = 1; Build; 80 bytes) |
 | `  FLAG` | x, z en `double`, número |
 | `  OBJS` | (fase 6; solo si hay) tipo, x, z en `double`, altura, giro, cabeceo, alabeo, escala x y z, r g b, p0, p1, etiqueta, indicadores, nombre[32], ruta[128], acción, objetivo, texto[64] (308 bytes; 6b) |
 | `TEXS` | (fase 4; solo si hay) código, tipo (0 gráfico, 1 imagen, 2 animada), primero, cuántos, fps, opacidad, ruta[128] |
